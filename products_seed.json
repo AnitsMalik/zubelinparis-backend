@@ -1,0 +1,186 @@
+[
+  {
+    "slug": "stainless-steel-minimal-chain-necklace",
+    "name": "Western Minimal Stainless Steel Charm Necklace",
+    "tagline": "Crafted in stainless steel, blending chain textures with a tiny charm for an effortless glow.",
+    "price": 1299,
+    "volume": "1 Necklace and Chain",
+    "family": "Necklaces",
+    "intensity": "Gold Plated",
+    "season": "Daily Wear",
+    "notes": {},
+    "description": "Some pieces just work with everything, crafted in stainless steel, this necklace blends chain textures with a tiny charm that gives your neckline that effortless, styled glow.",
+    "image": "https://images.unsplash.com/photo-1599643477877-530eb83abc8e?auto=format&fit=crop&q=80&w=1000",
+    "images": [
+      "https://images.unsplash.com/photo-1599643477877-530eb83abc8e?auto=format&fit=crop&q=80&w=1000",
+      "https://images.unsplash.com/photo-1599643478518-a784e5dc4c8f?auto=format&fit=crop&q=80&w=1000"
+    ],
+    "accent": "#C5A059",
+    "edition": "Western Minimal",
+    "details": {
+      "sku": "RW30N414074",
+      "category": "Necklaces",
+      "brand": "Zubelin",
+      "base_metal": "Stainless Steel",
+      "base_color": "Gold",
+      "closure_type": "Lobster",
+      "components": "1 Necklace and Chain",
+      "length": "20.3 cm",
+      "width": "0.5 cm",
+      "weight": "5.8 g",
+      "dimensions": "Length - 20.3 cm ; Width - 0.5 cm ; Weight - 5.8 g",
+      "styling_tip": "Layer or wear it solo",
+      "product_highlights": "Premium Material: Made with high-quality Stainless Steel, durable and anti-tarnish.\nStylish Design: Western Minimal design enhanced for a trendy and elegant look.\nVersatile Use: Ideal for Daily Wear, daily wear, party wear and festive occasions.\nComfort Fit: Lightweight and skin-friendly Necklace and Chain for all-day wear.\nPerfect Gift: Ideal jewellery for women and girls for all special occasions.",
+      "care_instructions": "Keep Away From Water\nAvoid Perfumes And Spray\nClean With A Dry And Soft Cloth",
+      "country_of_origin": "INDIA",
+      "marketed_by": "Fonte Fashions India Private Limited | 4th Floor, 211, Outer Ring Road, East of NGEF Layout, Kasturinagar, Bengaluru Urban, Karnataka, 560043.",
+      "manufacturer_details": "Fonte Fashions India Private Limited | 4th Floor, 211, Outer Ring Road, East of NGEF Layout, Kasturinagar, Bengaluru Urban, Karnataka, 560043.",
+      "grievance_redressal": "info@zubelin.com"
+    }
+  },
+  {
+    "slug": "kundan-pearl-choker-set",
+    "name": "Royal Kundan & Pearl Choker Set",
+    "tagline": "22K Gold Plated Handcrafted Kundan Necklace with Pearl Drops & Matching Jhumkas",
+    "price": 3499,
+    "volume": "Full Set",
+    "family": "Necklaces",
+    "intensity": "22K Gold Plated",
+    "season": "Bridal",
+    "notes": {},
+    "description": "Embrace regal splendor with Zubelin's Royal Kundan & Pearl Choker Set. Hand-set with radiant Kundan glass stones and strung with clusters of lustrous pearls.",
+    "image": "https://images.unsplash.com/photo-1599643478518-a784e5dc4c8f?auto=format&fit=crop&q=80&w=1000",
+    "images": [
+      "https://images.unsplash.com/photo-1599643478518-a784e5dc4c8f?auto=format&fit=crop&q=80&w=1000",
+      "https://images.unsplash.com/photo-1603561591411-07134e71a2a9?auto=format&fit=crop&q=80&w=1000"
+    ],
+    "accent": "#C5A059",
+    "edition": "Royal Heritage"
+  },
+  {
+    "slug": "heritage-temple-jhumka-earrings",
+    "name": "Heritage Temple Bell Jhumka Earrings",
+    "tagline": "Intricately Carved Antique Gold Plated Temple Jhumkas with Pearl Fringe",
+    "price": 1899,
+    "volume": "1 Pair",
+    "family": "Earrings",
+    "intensity": "Antique Gold",
+    "season": "Festive",
+    "notes": {},
+    "description": "Add timeless grace to your ethnic wear with our Heritage Temple Bell Jhumkas.",
+    "image": "https://images.unsplash.com/photo-1630019852942-f89202989a59?auto=format&fit=crop&q=80&w=1000",
+    "images": [
+      "https://images.unsplash.com/photo-1630019852942-f89202989a59?auto=format&fit=crop&q=80&w=1000"
+    ],
+    "accent": "#C5A059",
+    "edition": "Temple Craft"
+  },
+  {
+    "slug": "solitaire-ad-diamond-pendant-necklace",
+    "name": "Solitaire AD Diamond Pendant Necklace",
+    "tagline": "Rhodium Plated American Diamond Solitaire Pendant on Delicate Link Chain",
+    "price": 1499,
+    "volume": "Pendant + Chain",
+    "family": "Necklaces",
+    "intensity": "Silver Rhodium",
+    "season": "Everyday Luxe",
+    "notes": {},
+    "description": "Sparkle endlessly with Zubelin's Solitaire AD Diamond Pendant Necklace.",
+    "image": "https://images.unsplash.com/photo-1599643477877-530eb83abc8e?auto=format&fit=crop&q=80&w=1000",
+    "images": [
+      "https://images.unsplash.com/photo-1599643477877-530eb83abc8e?auto=format&fit=crop&q=80&w=1000"
+    ],
+    "accent": "#94A3B8",
+    "edition": "Solitaire Luxe"
+  },
+  {
+    "slug": "kundan-meenakari-openable-bangles-pair",
+    "name": "Kundan Meenakari Openable Kadas (Pair)",
+    "tagline": "Hand-Enamelled Floral Meenakari & Kundan Bangle Kadas with Screw Lock",
+    "price": 2799,
+    "volume": "2 Bangles",
+    "family": "Bangles & Bracelets",
+    "intensity": "22K Gold Plated",
+    "season": "Festive Couture",
+    "notes": {},
+    "description": "Adorn your wrists with royal artisanry.",
+    "image": "https://images.unsplash.com/photo-1603561591411-07134e71a2a9?auto=format&fit=crop&q=80&w=1000",
+    "images": [
+      "https://images.unsplash.com/photo-1603561591411-07134e71a2a9?auto=format&fit=crop&q=80&w=1000"
+    ],
+    "accent": "#D4AF37",
+    "edition": "Meenakari Royal"
+  },
+  {
+    "slug": "oxidised-silver-boho-choker-earrings-combo",
+    "name": "Oxidised German Silver Tribal Choker Combo",
+    "tagline": "Handcrafted Oxidised Silver Mirror & Ghungroo Boho Choker Set",
+    "price": 1299,
+    "volume": "Choker + Earrings",
+    "family": "Oxidised",
+    "intensity": "Oxidised Silver",
+    "season": "Boho Fusion",
+    "notes": {},
+    "description": "Unleash your boho-chic aura with Zubelin's Oxidised Tribal Choker Set.",
+    "image": "https://images.unsplash.com/photo-1535632066927-ab7c9ab60908?auto=format&fit=crop&q=80&w=1000",
+    "images": [
+      "https://images.unsplash.com/photo-1535632066927-ab7c9ab60908?auto=format&fit=crop&q=80&w=1000"
+    ],
+    "accent": "#64748B",
+    "edition": "Boho Tribe"
+  },
+  {
+    "slug": "cz-diamond-solitaire-adjustable-ring",
+    "name": "Halo CZ Diamond Adjustable Statement Ring",
+    "tagline": "Cushion Cut American Diamond Ring surrounded by Micro Pave Halo",
+    "price": 899,
+    "volume": "Free Size",
+    "family": "Rings",
+    "intensity": "Rose Gold",
+    "season": "Party Wear",
+    "notes": {},
+    "description": "Exude modern elegance with this Cushion-cut AD Solitaire ring.",
+    "image": "https://images.unsplash.com/photo-1605100804763-247f67b3557e?auto=format&fit=crop&q=80&w=1000",
+    "images": [
+      "https://images.unsplash.com/photo-1605100804763-247f67b3557e?auto=format&fit=crop&q=80&w=1000"
+    ],
+    "accent": "#FB7185",
+    "edition": "Halo Sparkle"
+  },
+  {
+    "slug": "emerald-polki-chandbali-earrings",
+    "name": "Emerald & Uncut Polki Chandbali Earrings",
+    "tagline": "Crescent Moon Shaped Emerald Green Drops with Polki Stone Setting",
+    "price": 2199,
+    "volume": "1 Pair",
+    "family": "Earrings",
+    "intensity": "Gold Plated",
+    "season": "Nizam Royal",
+    "notes": {},
+    "description": "Inspired by royal Nizam heritage.",
+    "image": "https://images.unsplash.com/photo-1635767798638-3e25273a8236?auto=format&fit=crop&q=80&w=1000",
+    "images": [
+      "https://images.unsplash.com/photo-1635767798638-3e25273a8236?auto=format&fit=crop&q=80&w=1000"
+    ],
+    "accent": "#059669",
+    "edition": "Nizam Royal"
+  },
+  {
+    "slug": "victorian-ruby-bridal-grand-set",
+    "name": "Victorian Ruby & Polki Grand Bridal Set",
+    "tagline": "Complete Royal Bridal Collection with Necklace, Earrings, Maangtikka & Haathphool",
+    "price": 7999,
+    "volume": "Grand Set",
+    "family": "Bridal",
+    "intensity": "Antique Victorian Gold",
+    "season": "Grand Wedding",
+    "notes": {},
+    "description": "Make your wedding day unforgettable with Zubelin's Grand Victorian Bridal Set.",
+    "image": "https://images.unsplash.com/photo-1600003014755-ba31aa59c4b6?auto=format&fit=crop&q=80&w=1000",
+    "images": [
+      "https://images.unsplash.com/photo-1600003014755-ba31aa59c4b6?auto=format&fit=crop&q=80&w=1000"
+    ],
+    "accent": "#BE123C",
+    "edition": "Bridal Supreme"
+  }
+]

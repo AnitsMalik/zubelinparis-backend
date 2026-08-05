@@ -23,14 +23,14 @@ os.environ["REACT_APP_BACKEND_URL"] = LOCAL_URL
 @pytest.fixture(scope="session", autouse=True)
 def run_server():
     # Start the server subprocess
-    # Run from the root directory of the project
-    cwd = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    # Run from the backend directory of the project
+    cwd = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     
     cmd = [
         sys.executable,
         "-m",
         "uvicorn",
-        "backend.server:app",
+        "server:app",
         "--host",
         "127.0.0.1",
         "--port",

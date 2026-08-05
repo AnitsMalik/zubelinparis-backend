@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import uuid
 import re
+import os
+import base64
 from datetime import datetime, timezone
 from typing import List, Optional
 
@@ -11,8 +13,26 @@ from pydantic import BaseModel, Field, ConfigDict
 from sqlalchemy import select, update, delete, insert, desc
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .database import get_db, User, Address, Wishlist, PaymentTransaction, Product
-from .auth import make_current_user_dep
+from database import get_db, User, Address, Wishlist, PaymentTransaction, Product
+from auth import make_current_user_dep
+
+def _get_logo_data_uri() -> str:
+    current_dir = os.path.dirname(os.path.abspath(__file__))
+    project_root = os.path.dirname(current_dir)
+    candidate_paths = [
+        os.path.join(project_root, "frontend", "public", "logo_main.png"),
+        os.path.join(project_root, "public", "logo_main.png"),
+        os.path.join(current_dir, "logo_main.png"),
+    ]
+    for path in candidate_paths:
+        if os.path.exists(path):
+            try:
+                with open(path, "rb") as f:
+                    b64 = base64.b64encode(f.read()).decode("utf-8")
+                    return f"data:image/png;base64,{b64}"
+            except Exception:
+                pass
+    return "/logo_main.png"
 
 class AddressIn(BaseModel):
     label: Optional[str] = Field(default=None, max_length=60)
@@ -169,6 +189,282 @@ def build_account_router() -> APIRouter:
         await session.delete(txn)
         await session.commit()
         return {"ok": True}
+
+    @router.post("/orders/sample")
+    async def create_sample_order(
+        current_user: User = Depends(get_current_user),
+        session: AsyncSession = Depends(get_db)
+    ):
+        stmt = select(Product).limit(5)
+        res = await session.execute(stmt)
+        products = res.scalars().all()
+        if not products:
+            raise HTTPException(status_code=400, detail="No products available to create sample order.")
+        
+        import random
+        selected_prods = random.sample(products, min(len(products), random.randint(1, 3)))
+        items = []
+        total_amount = 0.0
+        for p in selected_prods:
+            qty = random.randint(1, 2)
+            unit_price = float(p.price or 499)
+            items.append({"slug": p.slug, "quantity": qty, "name": p.name, "unit_price": unit_price})
+            total_amount += unit_price * qty
+        
+        session_id = f"cs_sample_{uuid.uuid4().hex[:12]}"
+        new_txn = PaymentTransaction(
+            session_id=session_id,
+            user_id=current_user.user_id,
+            email=current_user.email,
+            amount=round(total_amount, 2),
+            currency="inr",
+            status="completed",
+            payment_status="paid",
+            items=items,
+            tx_metadata={
+                "customer_name": current_user.name or "Valued Customer",
+                "payment_method": "Razorpay / Online",
+                "sample": True
+            },
+            created_at=datetime.utcnow()
+        )
+        session.add(new_txn)
+        await session.commit()
+        await session.refresh(new_txn)
+        return {
+            "ok": True,
+            "order": {
+                "session_id": new_txn.session_id,
+                "amount": new_txn.amount,
+                "currency": new_txn.currency,
+                "status": new_txn.status,
+                "payment_status": new_txn.payment_status,
+                "items": new_txn.items,
+                "metadata": new_txn.tx_metadata,
+                "created_at": new_txn.created_at.isoformat() if new_txn.created_at else None,
+            }
+        }
+
+    @router.get("/orders/{session_id}/invoice")
+    async def get_order_invoice(
+        session_id: str,
+        current_user: User = Depends(get_current_user),
+        session: AsyncSession = Depends(get_db)
+    ):
+        stmt = select(PaymentTransaction).where(
+            PaymentTransaction.session_id == session_id
+        )
+        res = await session.execute(stmt)
+        txn = res.scalar_one_or_none()
+        if not txn:
+            raise HTTPException(status_code=404, detail="Order not found.")
+        
+        if txn.user_id != current_user.user_id and current_user.role != "admin":
+            raise HTTPException(status_code=403, detail="Not authorized to view this invoice.")
+        
+        raw_items = txn.items or []
+        items_html = ""
+        subtotal = 0.0
+
+        for idx, item in enumerate(raw_items, 1):
+            slug = item.get("slug", "")
+            qty = int(item.get("quantity", 1))
+            name = item.get("name")
+            unit_price = float(item.get("unit_price") or 0.0)
+
+            if not name or unit_price <= 0:
+                stmt_p = select(Product).where(Product.slug == slug)
+                res_p = await session.execute(stmt_p)
+                prod = res_p.scalar_one_or_none()
+                if prod:
+                    name = name or prod.name
+                    unit_price = unit_price if unit_price > 0 else float(prod.price or 0)
+            
+            name = name or slug or "Jewellery Item"
+            line_total = unit_price * qty
+            subtotal += line_total
+
+            items_html += f"""
+            <tr>
+              <td style="padding: 12px 16px; border-bottom: 1px solid #f1f5f9; text-align: center; font-size: 13px; color: #64748b;">{idx}</td>
+              <td style="padding: 12px 16px; border-bottom: 1px solid #f1f5f9; font-size: 14px; font-weight: 600; color: #0f172a;">{name}</td>
+              <td style="padding: 12px 16px; border-bottom: 1px solid #f1f5f9; text-align: center; font-size: 14px; color: #334155;">{qty}</td>
+              <td style="padding: 12px 16px; border-bottom: 1px solid #f1f5f9; text-align: right; font-size: 14px; color: #334155;">₹{unit_price:,.2f}</td>
+              <td style="padding: 12px 16px; border-bottom: 1px solid #f1f5f9; text-align: right; font-size: 14px; font-weight: 700; color: #be185d;">₹{line_total:,.2f}</td>
+            </tr>
+            """
+
+        final_amount = float(txn.amount) if txn.amount > 0 else subtotal
+        created_str = txn.created_at.strftime("%B %d, %Y") if txn.created_at else datetime.utcnow().strftime("%B %d, %Y")
+        inv_clean = txn.session_id.replace("-", "").replace("cs_", "").replace("sess_", "")
+        inv_no = f"INV-2026-{inv_clean[-8:].upper()}"
+        cust_name = (txn.tx_metadata or {}).get("customer_name") or current_user.name or "Valued Customer"
+        cust_email = txn.email or current_user.email
+
+        addr_meta = (txn.tx_metadata or {}).get("address") or (txn.tx_metadata or {}).get("address_details") or {}
+        if isinstance(addr_meta, dict) and addr_meta:
+            parts = [p for p in [addr_meta.get('line1'), addr_meta.get('city'), addr_meta.get('state'), addr_meta.get('postal_code')] if p]
+            addr_str = ", ".join(parts) if parts else "Standard Delivery Address"
+        else:
+            addr_str = "Standard Delivery Address"
+
+        is_paid = txn.payment_status == "paid"
+        status_badge_bg = "#ecfdf5" if is_paid else "#fffbe6"
+        status_badge_color = "#047857" if is_paid else "#b45309"
+        status_badge_text = "✓ PAID" if is_paid else "PENDING PAYMENT"
+        logo_src = _get_logo_data_uri()
+
+        meta = txn.tx_metadata or {}
+        discount_val = float(meta.get("discount") or (subtotal - final_amount if subtotal > final_amount else 0.0))
+        shipping_val = float(meta.get("shipping") or 0.0)
+
+        discount_html = ""
+        if discount_val > 0:
+            discount_html = f"""
+        <div style="display: flex; justify-content: space-between; margin-bottom: 8px; font-size: 13px; color: #be185d; font-weight: 600;">
+          <span>Discount:</span>
+          <span>-₹{discount_val:,.2f}</span>
+        </div>"""
+
+        shipping_display = f"₹{shipping_val:,.2f}" if shipping_val > 0 else '<span style="color: #047857; font-weight: 700;">FREE</span>'
+
+        html_content = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Invoice #{inv_no} - ZUBELIN PARIS</title>
+  <style>
+    @media print {{
+      .no-print {{ display: none !important; }}
+      body {{ padding: 0 !important; background: #fff !important; }}
+      .invoice-card {{ border: none !important; box-shadow: none !important; margin: 0 !important; max-width: 100% !important; }}
+    }}
+    body {{
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background-color: #f8fafc;
+      color: #1e293b;
+      margin: 0;
+      padding: 30px 15px;
+    }}
+    .invoice-card {{
+      max-width: 800px;
+      margin: 0 auto;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 16px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.05);
+      padding: 40px;
+    }}
+    .btn {{
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 20px;
+      background-color: #be185d;
+      color: #ffffff;
+      border: none;
+      border-radius: 8px;
+      font-weight: 700;
+      font-size: 13px;
+      cursor: pointer;
+      text-decoration: none;
+    }}
+    .btn:hover {{ background-color: #831843; }}
+  </style>
+</head>
+<body>
+
+  <div class="no-print" style="max-width: 800px; margin: 0 auto 20px auto; display: flex; justify-content: space-between; align-items: center;">
+    <a href="/account?tab=orders" onclick="if (window.opener || window.history.length <= 1) {{ window.close(); return false; }} else if (document.referrer && document.referrer.indexOf(window.location.host) !== -1) {{ history.back(); return false; }}" style="color: #64748b; font-size: 13px; text-decoration: none; font-weight: 600; cursor: pointer;">← Back to Orders</a>
+    <button onclick="window.print()" class="btn">
+      🖨️ Print / Download Invoice PDF
+    </button>
+  </div>
+
+  <div class="invoice-card">
+    <!-- Header -->
+    <div style="display: flex; justify-content: space-between; align-items: flex-start; padding-bottom: 24px; border-bottom: 2px solid #f1f5f9;">
+      <div>
+        <img src="{logo_src}" alt="ZUBELIN PARIS" style="height: 48px; width: auto; object-fit: contain; display: block; margin-bottom: 6px;" />
+        <p style="margin: 0; color: #64748b; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 1px;">Haute Artificial Jewellery & Luxury Goods</p>
+      </div>
+      <div style="text-align: right;">
+        <span style="display: inline-block; padding: 6px 14px; background: {status_badge_bg}; color: {status_badge_color}; border-radius: 20px; font-weight: 800; font-size: 12px; letter-spacing: 1px;">
+          {status_badge_text}
+        </span>
+        <h2 style="margin: 12px 0 0 0; font-size: 18px; color: #0f172a; font-weight: 800;">TAX INVOICE</h2>
+        <p style="margin: 4px 0 0 0; color: #64748b; font-size: 13px;">No: <strong>{inv_no}</strong></p>
+        <p style="margin: 2px 0 0 0; color: #64748b; font-size: 13px;">Date: {created_str}</p>
+      </div>
+    </div>
+
+    <!-- Info Grid -->
+    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 30px; margin: 24px 0;">
+      <div>
+        <p style="margin: 0 0 6px 0; font-size: 11px; font-weight: 800; text-transform: uppercase; color: #94a3b8; letter-spacing: 1px;">Billed To</p>
+        <p style="margin: 0; font-size: 15px; font-weight: 700; color: #0f172a;">{cust_name}</p>
+        <p style="margin: 4px 0 0 0; font-size: 13px; color: #475569;">{cust_email}</p>
+        <p style="margin: 4px 0 0 0; font-size: 13px; color: #475569;">{addr_str}</p>
+      </div>
+      <div>
+        <p style="margin: 0 0 6px 0; font-size: 11px; font-weight: 800; text-transform: uppercase; color: #94a3b8; letter-spacing: 1px;">Order Information</p>
+        <p style="margin: 0; font-size: 13px; color: #475569;">Order Ref: <strong>#{txn.session_id}</strong></p>
+        <p style="margin: 4px 0 0 0; font-size: 13px; color: #475569;">Payment Method: {(txn.tx_metadata or {}).get("payment_method", "Online / Card")}</p>
+        <p style="margin: 4px 0 0 0; font-size: 13px; color: #475569;">Currency: {txn.currency.upper()}</p>
+      </div>
+    </div>
+
+    <!-- Items Table -->
+    <table style="width: 100%; border-collapse: collapse; margin-top: 20px;">
+      <thead>
+        <tr style="background: #f8fafc; border-bottom: 2px solid #e2e8f0;">
+          <th style="padding: 10px 16px; text-align: center; font-size: 11px; text-transform: uppercase; color: #64748b; font-weight: 800;">#</th>
+          <th style="padding: 10px 16px; text-align: left; font-size: 11px; text-transform: uppercase; color: #64748b; font-weight: 800;">Item Description</th>
+          <th style="padding: 10px 16px; text-align: center; font-size: 11px; text-transform: uppercase; color: #64748b; font-weight: 800;">Qty</th>
+          <th style="padding: 10px 16px; text-align: right; font-size: 11px; text-transform: uppercase; color: #64748b; font-weight: 800;">Price</th>
+          <th style="padding: 10px 16px; text-align: right; font-size: 11px; text-transform: uppercase; color: #64748b; font-weight: 800;">Total</th>
+        </tr>
+      </thead>
+      <tbody>
+        {items_html}
+      </tbody>
+    </table>
+
+    <!-- Totals -->
+    <div style="display: flex; justify-content: flex-end; margin-top: 30px;">
+      <div style="width: 280px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 20px;">
+        <div style="display: flex; justify-content: space-between; margin-bottom: 8px; font-size: 13px; color: #64748b;">
+          <span>Subtotal:</span>
+          <span>₹{subtotal:,.2f}</span>
+        </div>{discount_html}
+        <div style="display: flex; justify-content: space-between; margin-bottom: 8px; font-size: 13px; color: #64748b;">
+          <span>Shipping:</span>
+          <span>{shipping_display}</span>
+        </div>
+        <div style="display: flex; justify-content: space-between; padding-top: 12px; border-top: 2px solid #cbd5e1; font-size: 16px; font-weight: 900; color: #be185d;">
+          <span>Total Amount:</span>
+          <span>₹{final_amount:,.2f}</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Footer -->
+    <div style="margin-top: 40px; padding-top: 20px; border-top: 1px solid #f1f5f9; text-align: center; color: #94a3b8; font-size: 12px;">
+      <p style="margin: 0 0 4px 0; font-weight: 700; color: #64748b;">Thank you for shopping with ZUBELIN PARIS!</p>
+      <p style="margin: 0;">For customer support or returns, visit support@zubelin.com · All rights reserved.</p>
+    </div>
+  </div>
+
+</body>
+</html>"""
+
+        from fastapi.responses import Response
+        return Response(
+            content=html_content,
+            media_type="text/html",
+            headers={"Content-Disposition": f"inline; filename=Invoice-{inv_no}.html"}
+        )
 
     # ------------- Addresses -------------
     @router.get("/addresses")

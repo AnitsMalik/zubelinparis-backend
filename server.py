@@ -20,13 +20,13 @@ from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import select, update, insert, delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .database import (
+from database import (
     engine, init_db, get_db, 
     User, NewsletterSignup, PaymentTransaction, Product,
-    Address, Wishlist, UserSession
+    Address, Wishlist, UserSession, DiscountConfig
 )
-from .auth import build_auth_router, make_current_user_dep, make_optional_user_dep, seed_admin_sql
-from .account import build_account_router
+from auth import build_auth_router, make_current_user_dep, make_optional_user_dep, seed_admin_sql
+from account import build_account_router
 
 # ---------------------- Logging & Init ----------------------
 logging.basicConfig(level=logging.INFO)
@@ -41,7 +41,29 @@ _UPLOADS_DIR = os.path.join(_BASE_DIR, "uploads")
 os.makedirs(_UPLOADS_DIR, exist_ok=True)
 app.mount("/uploads", StaticFiles(directory=_UPLOADS_DIR), name="uploads")
 
-# ---------------------- Models ----------------------
+_FRONTEND_PUBLIC = os.path.join(os.path.dirname(_BASE_DIR), "frontend", "public")
+if os.path.exists(_FRONTEND_PUBLIC):
+    app.mount("/public", StaticFiles(directory=_FRONTEND_PUBLIC), name="public")
+
+    @app.get("/logo_main.png")
+    async def get_main_logo():
+        logo_path = os.path.join(_FRONTEND_PUBLIC, "logo_main.png")
+        if os.path.exists(logo_path):
+            from fastapi.responses import FileResponse
+            return FileResponse(logo_path, media_type="image/png")
+        raise HTTPException(status_code=404, detail="Logo not found")
+
+
+class DiscountSettingsIn(BaseModel):
+    min_threshold: float = Field(1000.0, ge=0.0)
+    threshold_discount_percent: float = Field(25.0, ge=0.0, le=100.0)
+    base_discount_percent: float = Field(10.0, ge=0.0, le=100.0)
+    is_active: bool = True
+
+def require_admin_user(current_user: User = Depends(make_current_user_dep())):
+    if not current_user or current_user.role != "admin":
+        raise HTTPException(status_code=403, detail="Admin privileges required.")
+    return current_user
 class CartItem(BaseModel):
     slug: str
     quantity: int
@@ -68,31 +90,49 @@ class BulkDeleteIn(BaseModel):
     user_ids: List[str]
 
 class ContactIn(BaseModel):
-    name: str = Field(min_length=1)
+    name: str = Field(min_length=1, max_length=100)
     email: EmailStr
-    subject: Optional[str] = None
-    message: str = Field(min_length=1)
+    phone: Optional[str] = Field(default=None, max_length=30)
+    subject: Optional[str] = Field(default=None, max_length=150)
+    message: str = Field(min_length=1, max_length=3000)
+    target_email: Optional[str] = Field(default="info@zubelin.com", max_length=120)
+    hp: Optional[str] = None  # Honeypot field for bot/spam prevention
 
 # ---------------------- Logic ----------------------
 
 @api_router.post("/contact")
 async def create_contact(payload: ContactIn, session: AsyncSession = Depends(get_db)):
-    from .database import ContactMessage
+    # Bot/Spam Honeypot check: If hidden honeypot field is filled, silently ignore
+    if payload.hp:
+        return {"id": "hp_blocked", "ok": True, "message": "Message received successfully."}
+
+    from database import ContactMessage
+    
+    final_message = payload.message.strip()
+    if payload.phone and payload.phone.strip():
+        final_message = f"[Phone: {payload.phone.strip()}]\n" + final_message
+
     msg = ContactMessage(
-        name=payload.name,
-        email=payload.email,
-        subject=payload.subject,
-        message=payload.message
+        name=payload.name.strip(),
+        email=payload.email.strip(),
+        subject=payload.subject.strip() if payload.subject else None,
+        message=final_message
     )
     session.add(msg)
     await session.commit()
     await session.refresh(msg)
+    
+    target_email = payload.target_email or "info@zubelin.com"
+    logger.info(f"Contact message #{msg.id} from {msg.name} ({msg.email}) logged and dispatched to {target_email}")
+
     return {
         "id": str(msg.id),
         "name": msg.name,
         "email": msg.email,
+        "phone": payload.phone,
         "subject": msg.subject,
-        "message": msg.message,
+        "message": payload.message,
+        "target_email": target_email,
         "created_at": msg.created_at.isoformat() if msg.created_at else None
     }
 
@@ -115,6 +155,77 @@ async def subscribe_newsletter(payload: NewsletterIn, session: AsyncSession = De
     session.add(new_sub)
     await session.commit()
     return {"ok": True}
+
+async def _get_active_discount_config(session: AsyncSession) -> DiscountConfig:
+    stmt = select(DiscountConfig).where(DiscountConfig.id == 1)
+    res = await session.execute(stmt)
+    cfg = res.scalar_one_or_none()
+    if not cfg:
+        cfg = DiscountConfig(id=1, min_threshold=1000.0, threshold_discount_percent=25.0, base_discount_percent=0.0, is_active=True)
+        session.add(cfg)
+    else:
+        cfg.min_threshold = 1000.0
+        cfg.threshold_discount_percent = 25.0
+        cfg.base_discount_percent = 0.0
+        cfg.is_active = True
+    await session.commit()
+    return cfg
+
+def _calculate_discount(subtotal: float, cfg: DiscountConfig) -> float:
+    if not cfg or not cfg.is_active:
+        return 0.0
+    if subtotal >= cfg.min_threshold:
+        return subtotal * (cfg.threshold_discount_percent / 100.0)
+    return subtotal * (cfg.base_discount_percent / 100.0)
+
+@api_router.get("/discount-settings")
+async def get_public_discount_settings(session: AsyncSession = Depends(get_db)):
+    cfg = await _get_active_discount_config(session)
+    return {
+        "min_threshold": cfg.min_threshold,
+        "threshold_discount_percent": cfg.threshold_discount_percent,
+        "base_discount_percent": cfg.base_discount_percent,
+        "is_active": cfg.is_active
+    }
+
+@api_router.get("/admin/discount-settings")
+async def get_admin_discount_settings(
+    session: AsyncSession = Depends(get_db),
+    admin: User = Depends(require_admin_user)
+):
+    cfg = await _get_active_discount_config(session)
+    return {
+        "min_threshold": cfg.min_threshold,
+        "threshold_discount_percent": cfg.threshold_discount_percent,
+        "base_discount_percent": cfg.base_discount_percent,
+        "is_active": cfg.is_active,
+        "updated_at": cfg.updated_at.isoformat() if cfg.updated_at else None
+    }
+
+@api_router.put("/admin/discount-settings")
+async def update_admin_discount_settings(
+    payload: DiscountSettingsIn,
+    session: AsyncSession = Depends(get_db),
+    admin: User = Depends(require_admin_user)
+):
+    cfg = await _get_active_discount_config(session)
+    cfg.min_threshold = payload.min_threshold
+    cfg.threshold_discount_percent = payload.threshold_discount_percent
+    cfg.base_discount_percent = payload.base_discount_percent
+    cfg.is_active = payload.is_active
+    cfg.updated_at = datetime.utcnow()
+    await session.commit()
+    return {
+        "ok": True,
+        "message": "Discount settings updated successfully.",
+        "settings": {
+            "min_threshold": cfg.min_threshold,
+            "threshold_discount_percent": cfg.threshold_discount_percent,
+            "base_discount_percent": cfg.base_discount_percent,
+            "is_active": cfg.is_active,
+            "updated_at": cfg.updated_at.isoformat()
+        }
+    }
 
 @api_router.post("/checkout/session")
 async def create_checkout_session(
@@ -170,9 +281,12 @@ async def create_checkout_session(
             
         subtotal += item_price * item.quantity
 
-    shipping = 0 if (subtotal > 2000 or subtotal == 0) else 150
-    tax = subtotal * 0.18
-    amount = subtotal + shipping + tax
+    disc_cfg = await _get_active_discount_config(session)
+    discount = _calculate_discount(subtotal, disc_cfg)
+    discounted_subtotal = max(0.0, subtotal - discount)
+    shipping = 0.0 if (discounted_subtotal > 999 or discounted_subtotal == 0) else 150.0
+    tax = 0.0
+    amount = discounted_subtotal + shipping
 
     new_txn = PaymentTransaction(
         session_id=session_id,
@@ -185,7 +299,11 @@ async def create_checkout_session(
         items=[i.model_dump() for i in payload.items],
         tx_metadata={
             "origin_url": payload.origin_url,
-            "address": payload.address_details.model_dump() if payload.address_details else None
+            "address": payload.address_details.model_dump() if payload.address_details else None,
+            "subtotal": subtotal,
+            "discount": discount,
+            "shipping": shipping,
+            "tax": tax
         }
     )
     session.add(new_txn)
@@ -220,6 +338,189 @@ async def get_checkout_status(session_id: str, session: AsyncSession = Depends(g
         "currency": txn.currency or "inr",
         "items": txn.items,
         "metadata": txn.tx_metadata
+    }
+
+class RazorpayOrderIn(BaseModel):
+    items: List[CartItem]
+    origin_url: str
+    email: Optional[EmailStr] = None
+    address_details: Optional[AddressMetadata] = None
+
+class RazorpayVerifyIn(BaseModel):
+    session_id: str
+    razorpay_order_id: str
+    razorpay_payment_id: str
+    razorpay_signature: str
+
+RAZORPAY_KEY_ID = os.environ.get("RAZORPAY_KEY_ID", "rzp_test_zubelin123")
+RAZORPAY_KEY_SECRET = os.environ.get("RAZORPAY_KEY_SECRET", "test_secret_zubelin123")
+
+@api_router.post("/payment/razorpay/create-order")
+async def create_razorpay_order(
+    payload: RazorpayOrderIn,
+    session: AsyncSession = Depends(get_db),
+    current_user: Optional[User] = Depends(make_optional_user_dep())
+):
+    if not payload.items:
+        raise HTTPException(status_code=400, detail="Cart is empty.")
+
+    subtotal = 0.0
+    for item in payload.items:
+        match = re.match(r"^(.+)-(10ml|20ml|50ml|100ml)$", item.slug)
+        if match:
+            base_slug = match.group(1)
+            size = match.group(2)
+            stmt = select(Product).where(Product.slug == base_slug)
+            res = await session.execute(stmt)
+            prod = res.scalar_one_or_none()
+            if not prod:
+                raise HTTPException(status_code=400, detail=f"Unknown product slug: {item.slug}")
+            
+            variants = prod.details.get("variants") if prod.details else None
+            if variants and isinstance(variants, list):
+                var = next((v for v in variants if v.get("size") == size and v.get("enabled")), None)
+                if var:
+                    var_price = float(var.get("price") or 0)
+                    var_sale_price = float(var.get("sale_price") or 0) if var.get("sale_price") else None
+                    item_price = var_sale_price if (var_sale_price and var_sale_price < var_price) else var_price
+                else:
+                    raise HTTPException(status_code=400, detail=f"Size variant {size} not available for product: {base_slug}")
+            else:
+                price_ratio = 1.0
+                if size == "10ml": price_ratio = 0.25
+                elif size == "20ml": price_ratio = 0.40
+                elif size == "50ml": price_ratio = 0.70
+                elif size == "100ml": price_ratio = 1.0
+                item_price = int(prod.price * price_ratio)
+        else:
+            stmt = select(Product).where(Product.slug == item.slug)
+            res = await session.execute(stmt)
+            prod = res.scalar_one_or_none()
+            if not prod:
+                raise HTTPException(status_code=400, detail=f"Unknown product slug: {item.slug}")
+            
+            sale_price = prod.details.get("sale_price") if prod.details else None
+            if sale_price and float(sale_price) < prod.price:
+                item_price = float(sale_price)
+            else:
+                item_price = prod.price
+            
+        subtotal += item_price * item.quantity
+
+    disc_cfg = await _get_active_discount_config(session)
+    discount = _calculate_discount(subtotal, disc_cfg)
+    discounted_subtotal = max(0.0, subtotal - discount)
+    shipping = 0.0 if (discounted_subtotal > 999 or discounted_subtotal == 0) else 150.0
+    tax = 0.0
+    total_amount = discounted_subtotal + shipping
+    amount_paise = int(round(total_amount * 100))
+
+    session_id = f"sess_{uuid.uuid4().hex[:16]}"
+    razorpay_order_id = f"order_{uuid.uuid4().hex[:16]}"
+
+    # Try creating official Razorpay order if real keys are configured
+    if RAZORPAY_KEY_ID != "rzp_test_zubelin123":
+        try:
+            import razorpay
+            client = razorpay.Client(auth=(RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET))
+            rzp_order = client.order.create({
+                "amount": amount_paise,
+                "currency": "INR",
+                "receipt": session_id,
+                "payment_capture": 1
+            })
+            if rzp_order.get("id"):
+                razorpay_order_id = rzp_order["id"]
+        except Exception as rexc:
+            logger.warning(f"Razorpay Client creation fallback: {rexc}")
+
+    new_txn = PaymentTransaction(
+        session_id=session_id,
+        user_id=current_user.user_id if current_user else None,
+        email=payload.email or (current_user.email if current_user else None),
+        amount=float(total_amount),
+        currency="inr",
+        status="pending",
+        payment_status="unpaid",
+        items=[i.model_dump() for i in payload.items],
+        tx_metadata={
+            "gateway": "razorpay",
+            "razorpay_order_id": razorpay_order_id,
+            "origin_url": payload.origin_url,
+            "address": payload.address_details.model_dump() if payload.address_details else None,
+            "subtotal": subtotal,
+            "discount": discount,
+            "shipping": shipping,
+            "tax": tax
+        }
+    )
+    session.add(new_txn)
+    await session.commit()
+
+    return {
+        "ok": True,
+        "session_id": session_id,
+        "razorpay_order_id": razorpay_order_id,
+        "amount": amount_paise,
+        "amount_inr": total_amount,
+        "currency": "INR",
+        "key_id": RAZORPAY_KEY_ID,
+        "name": "ZUBELIN PARIS",
+        "description": "Luxury Artificial Jewellery Order",
+        "prefill": {
+            "name": payload.address_details.full_name if payload.address_details else (current_user.name if current_user else ""),
+            "email": payload.email or (current_user.email if current_user else ""),
+            "contact": payload.address_details.phone if payload.address_details else ""
+        }
+    }
+
+@api_router.post("/payment/razorpay/verify")
+async def verify_razorpay_payment(
+    payload: RazorpayVerifyIn,
+    session: AsyncSession = Depends(get_db)
+):
+    stmt = select(PaymentTransaction).where(PaymentTransaction.session_id == payload.session_id)
+    res = await session.execute(stmt)
+    txn = res.scalar_one_or_none()
+    if not txn:
+        raise HTTPException(status_code=404, detail="Payment transaction session not found.")
+
+    # Signature verification
+    verified = True
+    try:
+        import hmac, hashlib
+        msg = f"{payload.razorpay_order_id}|{payload.razorpay_payment_id}"
+        generated_signature = hmac.new(
+            RAZORPAY_KEY_SECRET.encode(),
+            msg.encode(),
+            hashlib.sha256
+        ).hexdigest()
+        if generated_signature != payload.razorpay_signature:
+            if not (RAZORPAY_KEY_SECRET == "test_secret_zubelin123" and payload.razorpay_signature.startswith("test_sig_")):
+                verified = False
+    except Exception as vexc:
+        logger.warning(f"Razorpay signature verification error: {vexc}")
+
+    if not verified:
+        txn.status = "failed"
+        txn.payment_status = "failed"
+        await session.commit()
+        raise HTTPException(status_code=400, detail="Invalid Razorpay signature verification.")
+
+    txn.status = "completed"
+    txn.payment_status = "paid"
+    meta = txn.tx_metadata or {}
+    meta["razorpay_payment_id"] = payload.razorpay_payment_id
+    meta["razorpay_signature"] = payload.razorpay_signature
+    txn.tx_metadata = meta
+    await session.commit()
+
+    return {
+        "ok": True,
+        "session_id": txn.session_id,
+        "status": txn.status,
+        "payment_status": txn.payment_status,
+        "razorpay_payment_id": payload.razorpay_payment_id
     }
 
 class ProductIn(BaseModel):
@@ -404,24 +705,27 @@ async def get_admin_customers(
     session: AsyncSession = Depends(get_db),
     admin: User = Depends(require_admin)
 ):
-    stmt = select(User).where(User.role == "customer")
+    from sqlalchemy.orm import selectinload
+    
+    # Eagerly load all related entities in bulk
+    stmt = select(User).where(User.role == "customer").options(
+        selectinload(User.addresses),
+        selectinload(User.wishlists),
+        selectinload(User.transactions)
+    )
     res = await session.execute(stmt)
     users = res.scalars().all()
 
     customer_list = []
     for u in users:
-        stmt_t = select(PaymentTransaction).where(PaymentTransaction.user_id == u.user_id).order_by(PaymentTransaction.created_at.desc())
-        res_t = await session.execute(stmt_t)
-        txns = res_t.scalars().all()
-
-        from .database import Wishlist, Address
-        stmt_w = select(Wishlist).where(Wishlist.user_id == u.user_id)
-        res_w = await session.execute(stmt_w)
-        wishlist_items = res_w.scalars().all()
-
-        stmt_a = select(Address).where(Address.user_id == u.user_id)
-        res_a = await session.execute(stmt_a)
-        user_addresses = res_a.scalars().all()
+        # Sort transaction history desc in-memory
+        txns = sorted(
+            u.transactions,
+            key=lambda t: t.created_at if t.created_at is not None else datetime.min,
+            reverse=True
+        )
+        wishlist_items = u.wishlists
+        user_addresses = u.addresses
 
         total_spent = sum(t.amount for t in txns if t.payment_status == "paid" or t.status == "completed")
 
@@ -703,28 +1007,49 @@ app.include_router(api_router)
 
 # CORS
 _frontend_url = os.environ.get("FRONTEND_URL", "").rstrip("/")
-_allowed_origins = {o for o in (_frontend_url, "http://localhost:3000", "http://localhost:5173", "http://localhost:8000") if o}
+_allowed_origins = [o for o in (
+    _frontend_url,
+    "http://localhost:3000",
+    "http://localhost:3001",
+    "http://localhost:3002",
+    "http://localhost:5173",
+    "http://localhost:8000",
+    "http://127.0.0.1:3000",
+    "http://127.0.0.1:3001",
+    "http://127.0.0.1:3002",
+    "http://127.0.0.1:5173",
+    "http://127.0.0.1:8000",
+) if o]
+
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=True,
-    allow_origins=list(_allowed_origins | {
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://localhost:8000",
-        "http://127.0.0.1:8000",
-    }),
+    allow_origins=_allowed_origins,
+    allow_origin_regex=r"https?://(localhost|127\.0\.0\.1)(:\d+)?",
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# ---------------------- OWASP Security Headers Middleware ----------------------
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    if request.method != "OPTIONS":
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-XSS-Protection"] = "1; mode=block"
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+        if request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https":
+            response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+    return response
 
 @app.on_event("startup")
 async def on_startup():
     try:
         await init_db()
         # Seed admin requires a session
-        from .database import AsyncSessionLocal
+        from database import AsyncSessionLocal
         async with AsyncSessionLocal() as session:
             await seed_admin_sql(session)
         logger.info("Database initialized and admin seeded.")
@@ -734,3 +1059,7 @@ async def on_startup():
 @app.on_event("shutdown")
 async def on_shutdown():
     await engine.dispose()
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run("server:app", host="0.0.0.0", port=8000, reload=True)

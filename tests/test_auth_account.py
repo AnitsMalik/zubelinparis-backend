@@ -13,8 +13,8 @@ import pytest
 
 BASE_URL = os.environ.get("REACT_APP_BACKEND_URL", "https://premium-fragrance-13.preview.emergentagent.com").rstrip("/")
 API = f"{BASE_URL}/api"
-ADMIN_EMAIL = "admin@zubelinparis.com"
-ADMIN_PASS = "Zubelin#2026"
+ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "admin@zubelin.com")
+ADMIN_PASS = os.environ.get("ADMIN_PASSWORD", "Zubelin#2026")
 
 
 def _unique_email() -> str:
@@ -243,25 +243,25 @@ class TestWishlist:
                     json={"name": "Wish User", "email": email, "password": "Init#Pwd1234"})
 
     def test_wishlist_add_idempotent_delete(self):
-        r1 = self.s.post(f"{API}/account/wishlist", json={"slug": "noir-absolu"})
+        r1 = self.s.post(f"{API}/account/wishlist", json={"slug": "kundan-pearl-choker-set"})
         assert r1.status_code == 200
         # duplicate add idempotent
-        r1b = self.s.post(f"{API}/account/wishlist", json={"slug": "noir-absolu"})
+        r1b = self.s.post(f"{API}/account/wishlist", json={"slug": "kundan-pearl-choker-set"})
         assert r1b.status_code == 200
 
         r2 = self.s.get(f"{API}/account/wishlist")
         assert r2.status_code == 200
         slugs = [it["slug"] for it in r2.json()]
-        assert slugs.count("noir-absolu") == 1
+        assert slugs.count("kundan-pearl-choker-set") == 1
 
-        r3 = self.s.delete(f"{API}/account/wishlist/noir-absolu")
+        r3 = self.s.delete(f"{API}/account/wishlist/kundan-pearl-choker-set")
         assert r3.status_code == 200
         r4 = self.s.get(f"{API}/account/wishlist")
-        assert all(it["slug"] != "noir-absolu" for it in r4.json())
+        assert all(it["slug"] != "kundan-pearl-choker-set" for it in r4.json())
 
     def test_wishlist_clear_all(self):
-        self.s.post(f"{API}/account/wishlist", json={"slug": "noir-absolu"})
-        self.s.post(f"{API}/account/wishlist", json={"slug": "velours-doux"})
+        self.s.post(f"{API}/account/wishlist", json={"slug": "kundan-pearl-choker-set"})
+        self.s.post(f"{API}/account/wishlist", json={"slug": "solitaire-ad-diamond-pendant-necklace"})
         r1 = self.s.get(f"{API}/account/wishlist")
         assert r1.status_code == 200
         assert len(r1.json()) == 2
@@ -281,7 +281,7 @@ class TestCheckoutLinkedToUser:
         s.post(f"{API}/auth/register",
                json={"name": "Pay User", "email": email, "password": "Init#Pwd1234"})
 
-        payload = {"items": [{"slug": "noir-absolu", "quantity": 1}],
+        payload = {"items": [{"slug": "stainless-steel-minimal-chain-necklace", "quantity": 1}],
                    "origin_url": BASE_URL}
         r = s.post(f"{API}/checkout/session", json=payload)
         assert r.status_code == 200, r.text
@@ -307,6 +307,22 @@ class TestIndexes:
         assert r2.status_code == 400
 
 
+
+
+class TestGoogleGISAuth:
+    def test_google_gis_authentication_and_user_creation(self):
+        s = requests.Session()
+        r = s.post(f"{API}/auth/google", json={"credential": "mock_session:gis_test_user@gmail.com:GIS User"})
+        assert r.status_code == 200, r.text
+        user = r.json()
+        assert user["email"] == "gis_test_user@gmail.com"
+        assert user["provider"] == "google"
+        assert user["email_verified"] is True
+
+        # Verify authenticated session with /auth/me
+        me = s.get(f"{API}/auth/me")
+        assert me.status_code == 200
+        assert me.json()["email"] == "gis_test_user@gmail.com"
 
 
 if __name__ == "__main__":

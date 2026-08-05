@@ -10,7 +10,7 @@ sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 from database import AsyncSessionLocal, Product, init_db
 
 async def seed_products():
-    json_path = r"C:\Users\Anit Malik\.gemini\antigravity-ide\brain\486a8939-ffde-413c-9f60-540f2f38f082\scratch\products.json"
+    json_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "products_seed.json")
     if not os.path.exists(json_path):
         print(f"Error: JSON catalog file not found at {json_path}")
         return
@@ -24,13 +24,19 @@ async def seed_products():
             res = await session.execute(stmt)
             existing = res.scalar_one_or_none()
             
-            if not existing:
+            if existing:
+                existing.image = p.get("image")
+                existing.images = p.get("images", [])
+                if p.get("details"):
+                    existing.details = p.get("details")
+                print(f"Updated product details for: {p['name']}")
+            else:
                 new_prod = Product(
                     slug=p["slug"],
                     name=p["name"],
                     tagline=p.get("tagline"),
                     price=float(p["price"]),
-                    volume=p.get("volume", "100ml Eau de Parfum"),
+                    volume=p.get("volume", "Full Set"),
                     family=p.get("family"),
                     intensity=p.get("intensity"),
                     season=p.get("season"),
@@ -38,8 +44,9 @@ async def seed_products():
                     description=p.get("description", ""),
                     image=p.get("image"),
                     images=p.get("images", []),
-                    accent=p.get("accent", "#D4AF37"),
-                    edition=p.get("edition", "Signature")
+                    accent=p.get("accent", "#C5A059"),
+                    edition=p.get("edition", "Royal Heritage"),
+                    details=p.get("details")
                 )
                 session.add(new_prod)
                 print(f"Seeding product: {p['name']}")

@@ -13,8 +13,8 @@ import requests
 
 BASE_URL = os.environ.get("REACT_APP_BACKEND_URL", "http://localhost:8000").rstrip("/")
 API = f"{BASE_URL}/api"
-ADMIN_EMAIL = "admin@zubelinparis.com"
-ADMIN_PASS = "Zubelin#2026"
+ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "admin@zubelin.com")
+ADMIN_PASS = os.environ.get("ADMIN_PASSWORD", "Zubelin#2026")
 
 def _unique_email() -> str:
     return f"customer_{uuid.uuid4().hex[:10]}@example.com"

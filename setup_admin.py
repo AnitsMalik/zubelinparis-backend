@@ -72,12 +72,12 @@ async def setup_admin(email: str, password: str, verify_only: bool = False):
         sys.exit(1)
 
     # Import ORM models (using relative since we are inside the backend package)
-    from .database import Base, User
+    from database import Base, User
 
     # Create tables if they don't exist
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
-    print("✅ Tables verified / created")
+    print("[OK] Tables verified / created")
 
     async with SessionLocal() as session:
         # Lookup admin
@@ -89,14 +89,14 @@ async def setup_admin(email: str, password: str, verify_only: bool = False):
             print()
             if existing:
                 pwd_ok = verify_password(password, existing.password_hash or "")
-                print(f"✅ Admin user FOUND in database")
+                print(f"[OK] Admin user FOUND in database")
                 print(f"   user_id  : {existing.user_id}")
                 print(f"   email    : {existing.email}")
                 print(f"   name     : {existing.name}")
                 print(f"   role     : {existing.role}")
-                print(f"   password : {'✅ MATCHES' if pwd_ok else '❌ DOES NOT MATCH — run without --verify to fix'}")
+                print(f"   password : {'[MATCHES]' if pwd_ok else '[DOES NOT MATCH] — run without --verify to fix'}")
             else:
-                print(f"❌ Admin user NOT found in database — run without --verify to create")
+                print(f"[FAIL] Admin user NOT found in database — run without --verify to create")
         else:
             if existing:
                 # Update password + ensure role=admin
@@ -108,9 +108,9 @@ async def setup_admin(email: str, password: str, verify_only: bool = False):
                 await session.commit()
                 print()
                 if pwd_ok:
-                    print(f"✅ Admin already exists — role confirmed as 'admin', password unchanged")
+                    print(f"[OK] Admin already exists — role confirmed as 'admin', password unchanged")
                 else:
-                    print(f"✅ Admin found with WRONG password — password has been RESET to the provided one")
+                    print(f"[OK] Admin found with WRONG password — password has been RESET to the provided one")
                 print(f"   user_id  : {existing.user_id}")
                 print(f"   email    : {existing.email}")
                 print(f"   role     : admin")
@@ -128,7 +128,7 @@ async def setup_admin(email: str, password: str, verify_only: bool = False):
                 session.add(new_admin)
                 await session.commit()
                 print()
-                print(f"✅ Admin user CREATED in database")
+                print(f"[OK] Admin user CREATED in database")
                 print(f"   user_id  : {new_admin.user_id}")
                 print(f"   email    : {new_admin.email}")
                 print(f"   role     : admin")
