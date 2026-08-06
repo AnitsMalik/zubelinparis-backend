@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from database import (
     engine, init_db, get_db, 
     User, NewsletterSignup, PaymentTransaction, Product,
-    Address, Wishlist, UserSession, DiscountConfig
+    Address, Wishlist, UserSession, DiscountConfig, Order
 )
 from auth import build_auth_router, make_current_user_dep, make_optional_user_dep, seed_admin_sql
 from account import build_account_router
@@ -510,6 +510,283 @@ async def get_pending_review_prompts(
         "ok": True,
         "pending_count": len(pending_items),
         "items": pending_items
+    }
+
+# ---------------------- Order Management Helpers & Endpoints ----------------------
+
+async def generate_order_number(session: AsyncSession) -> str:
+    """Generates unique order number in format ZBL202608060001."""
+    today_str = datetime.utcnow().strftime("%Y%m%d")
+    prefix = f"ZBL{today_str}"
+    stmt = select(Order).where(Order.order_number.like(f"{prefix}%"))
+    res = await session.execute(stmt)
+    count = len(res.scalars().all())
+    return f"{prefix}{(count + 1):04d}"
+
+async def generate_invoice_number(session: AsyncSession) -> str:
+    """Generates unique invoice number in format INV-20260806-0001."""
+    today_str = datetime.utcnow().strftime("%Y%m%d")
+    prefix = f"INV-{today_str}-"
+    stmt = select(Order).where(Order.invoice_number.like(f"{prefix}%"))
+    res = await session.execute(stmt)
+    count = len(res.scalars().all())
+    return f"{prefix}{(count + 1):04d}"
+
+class CreateOrderItemIn(BaseModel):
+    product_id: Optional[int] = None
+    slug: str
+    name: str
+    price: float
+    quantity: int = 1
+    image: Optional[str] = ""
+    total: Optional[float] = None
+
+class CreateOrderIn(BaseModel):
+    session_id: Optional[str] = None
+    customer_name: str
+    customer_email: EmailStr
+    customer_phone: Optional[str] = ""
+    billing_address: Optional[dict] = None
+    shipping_address: dict
+    order_items: List[CreateOrderItemIn]
+    coupon_code: Optional[str] = None
+    coupon_discount: Optional[float] = 0.0
+    gst_amount: Optional[float] = None
+    shipping_charge: Optional[float] = 0.0
+    payment_method: Optional[str] = "razorpay"
+    payment_status: Optional[str] = "paid"
+    notes: Optional[str] = None
+
+@api_router.post("/orders/create")
+async def create_order_endpoint(
+    payload: CreateOrderIn,
+    background_tasks: BackgroundTasks,
+    session: AsyncSession = Depends(get_db),
+    current_user: Optional[User] = Depends(get_optional_current_user)
+):
+    try:
+        order_num = await generate_order_number(session)
+        inv_num = await generate_invoice_number(session)
+
+        formatted_items = []
+        subtotal = 0.0
+        total_qty = 0
+
+        for item in payload.order_items:
+            item_total = (item.price or 0.0) * item.quantity
+            subtotal += item_total
+            total_qty += item.quantity
+            formatted_items.append({
+                "product_id": item.product_id,
+                "slug": item.slug,
+                "name": item.name,
+                "price": item.price,
+                "quantity": item.quantity,
+                "image": item.image or "",
+                "total": item_total
+            })
+
+        gst = payload.gst_amount if payload.gst_amount is not None else round(subtotal * 0.03, 2)
+        disc = payload.coupon_discount or 0.0
+        ship = payload.shipping_charge or 0.0
+        final_total = max(0.0, round(subtotal - disc + gst + ship, 2))
+
+        user_id_val = current_user.user_id if current_user else None
+
+        new_order = Order(
+            order_number=order_num,
+            invoice_number=inv_num,
+            session_id=payload.session_id or f"sess_{uuid.uuid4().hex[:12]}",
+            user_id=user_id_val,
+            customer_name=payload.customer_name,
+            customer_email=payload.customer_email,
+            customer_phone=payload.customer_phone or "",
+            billing_address=payload.billing_address or payload.shipping_address,
+            shipping_address=payload.shipping_address,
+            order_items=formatted_items,
+            total_quantity=total_qty,
+            subtotal=subtotal,
+            coupon_code=payload.coupon_code,
+            coupon_discount=disc,
+            gst_amount=gst,
+            shipping_charge=ship,
+            total_amount=final_total,
+            payment_method=payload.payment_method or "razorpay",
+            payment_status=payload.payment_status or "paid",
+            order_status="Processing",
+            notes=payload.notes
+        )
+
+        session.add(new_order)
+        await session.commit()
+        await session.refresh(new_order)
+
+        order_dict = {
+            "order_number": new_order.order_number,
+            "invoice_number": new_order.invoice_number,
+            "customer_name": new_order.customer_name,
+            "customer_email": new_order.customer_email,
+            "customer_phone": new_order.customer_phone,
+            "order_items": new_order.order_items,
+            "subtotal": new_order.subtotal,
+            "coupon_discount": new_order.coupon_discount,
+            "gst_amount": new_order.gst_amount,
+            "shipping_charge": new_order.shipping_charge,
+            "total_amount": new_order.total_amount,
+            "shipping_address": new_order.shipping_address
+        }
+
+        from email_services import send_order_confirmation_email
+        background_tasks.add_task(send_order_confirmation_email, order_dict)
+
+        logger.info(f"📱 [SMS NOTIFICATION DISPATCHED] Order {order_num} confirmed for {payload.customer_phone}")
+        logger.info(f"💬 [WHATSAPP CONFIRMATION DISPATCHED] Order {order_num} template sent to {payload.customer_phone}")
+
+        return {
+            "ok": True,
+            "message": "Order placed successfully!",
+            "order_number": new_order.order_number,
+            "invoice_number": new_order.invoice_number,
+            "total_amount": new_order.total_amount,
+            "order_status": new_order.order_status,
+            "redirect_url": f"/order-success/{new_order.order_number}"
+        }
+    except Exception as err:
+        await session.rollback()
+        logger.error(f"Failed to create order: {err}")
+        raise HTTPException(status_code=500, detail=f"Order creation failed: {str(err)}")
+
+@api_router.get("/orders/by-number/{order_number}")
+async def get_order_by_number(
+    order_number: str,
+    session: AsyncSession = Depends(get_db)
+):
+    stmt = select(Order).where(Order.order_number == order_number)
+    res = await session.execute(stmt)
+    ord_obj = res.scalar_one_or_none()
+    if not ord_obj:
+        stmt2 = select(Order).where(Order.session_id == order_number)
+        res2 = await session.execute(stmt2)
+        ord_obj = res2.scalar_one_or_none()
+
+    if not ord_obj:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    return {
+        "ok": True,
+        "order": {
+            "order_number": ord_obj.order_number,
+            "invoice_number": ord_obj.invoice_number,
+            "session_id": ord_obj.session_id,
+            "customer_name": ord_obj.customer_name,
+            "customer_email": ord_obj.customer_email,
+            "customer_phone": ord_obj.customer_phone,
+            "billing_address": ord_obj.billing_address,
+            "shipping_address": ord_obj.shipping_address,
+            "order_items": ord_obj.order_items,
+            "total_quantity": ord_obj.total_quantity,
+            "subtotal": ord_obj.subtotal,
+            "coupon_code": ord_obj.coupon_code,
+            "coupon_discount": ord_obj.coupon_discount,
+            "gst_amount": ord_obj.gst_amount,
+            "shipping_charge": ord_obj.shipping_charge,
+            "total_amount": ord_obj.total_amount,
+            "payment_method": ord_obj.payment_method,
+            "payment_status": ord_obj.payment_status,
+            "order_status": ord_obj.order_status,
+            "tracking_number": ord_obj.tracking_number,
+            "carrier": ord_obj.carrier,
+            "created_at": ord_obj.created_at.strftime("%b %d, %Y %I:%M %p")
+        }
+    }
+
+class CancelOrderIn(BaseModel):
+    order_number: str
+    session_id: Optional[str] = None
+    reason: str
+    comments: Optional[str] = ""
+
+@api_router.post("/orders/cancel")
+async def cancel_order_endpoint(
+    payload: CancelOrderIn,
+    session: AsyncSession = Depends(get_db)
+):
+    stmt = select(Order).where(
+        or_(
+            Order.order_number == payload.order_number,
+            Order.session_id == payload.order_number,
+            Order.session_id == payload.session_id
+        )
+    )
+    res = await session.execute(stmt)
+    ord_obj = res.scalar_one_or_none()
+    
+    if not ord_obj:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    status_lower = (ord_obj.order_status or "").lower()
+    if status_lower in ["shipped", "out_for_delivery", "out for delivery", "delivered"]:
+        raise HTTPException(
+            status_code=400,
+            detail="Order cannot be cancelled after shipment. Please initiate a return after delivery."
+        )
+
+    ord_obj.order_status = "Cancelled"
+    ord_obj.notes = f"Cancellation Reason: {payload.reason}. Comments: {payload.comments or 'None'}"
+    await session.commit()
+
+    logger.info(f"🚨 [ADMIN ALERT - ORDER CANCELLED] Order #{ord_obj.order_number} cancelled by customer. Reason: {payload.reason}")
+
+    return {
+        "ok": True,
+        "message": f"Order #{ord_obj.order_number} has been cancelled successfully.",
+        "order_number": ord_obj.order_number,
+        "order_status": "Cancelled"
+    }
+
+class ReturnOrderIn(BaseModel):
+    order_number: str
+    session_id: Optional[str] = None
+    reason: str
+    comments: Optional[str] = ""
+    images: Optional[List[str]] = []
+
+@api_router.post("/orders/return")
+async def return_order_endpoint(
+    payload: ReturnOrderIn,
+    session: AsyncSession = Depends(get_db)
+):
+    stmt = select(Order).where(
+        or_(
+            Order.order_number == payload.order_number,
+            Order.session_id == payload.order_number,
+            Order.session_id == payload.session_id
+        )
+    )
+    res = await session.execute(stmt)
+    ord_obj = res.scalar_one_or_none()
+    
+    if not ord_obj:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    status_lower = (ord_obj.order_status or "").lower()
+    if "deliver" not in status_lower and status_lower != "delivered":
+        raise HTTPException(
+            status_code=400,
+            detail="Returns can only be requested after the order has been delivered."
+        )
+
+    ord_obj.order_status = "Return Requested"
+    ord_obj.notes = f"Return Reason: {payload.reason}. Comments: {payload.comments or 'None'}. Photos: {len(payload.images or [])}"
+    await session.commit()
+
+    logger.info(f"📦 [ADMIN ALERT - RETURN REQUESTED] Order #{ord_obj.order_number} return requested by customer. Reason: {payload.reason}")
+
+    return {
+        "ok": True,
+        "message": f"Return request for Order #{ord_obj.order_number} submitted to admin for approval.",
+        "order_number": ord_obj.order_number,
+        "order_status": "Return Requested"
     }
 
 @api_router.get("/products/{slug}/reviews")

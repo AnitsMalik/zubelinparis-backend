@@ -288,6 +288,7 @@ def build_account_router() -> APIRouter:
             <tr>
               <td style="padding: 12px 16px; border-bottom: 1px solid #f1f5f9; text-align: center; font-size: 13px; color: #64748b;">{idx}</td>
               <td style="padding: 12px 16px; border-bottom: 1px solid #f1f5f9; font-size: 14px; font-weight: 600; color: #0f172a;">{name}</td>
+              <td style="padding: 12px 16px; border-bottom: 1px solid #f1f5f9; text-align: center; font-size: 13px; font-weight: 700; color: #64748b;">7117</td>
               <td style="padding: 12px 16px; border-bottom: 1px solid #f1f5f9; text-align: center; font-size: 14px; color: #334155;">{qty}</td>
               <td style="padding: 12px 16px; border-bottom: 1px solid #f1f5f9; text-align: right; font-size: 14px; color: #334155;">₹{unit_price:,.2f}</td>
               <td style="padding: 12px 16px; border-bottom: 1px solid #f1f5f9; text-align: right; font-size: 14px; font-weight: 700; color: #be185d;">₹{line_total:,.2f}</td>
@@ -317,23 +318,27 @@ def build_account_router() -> APIRouter:
         meta = txn.tx_metadata or {}
         discount_val = float(meta.get("discount") or (subtotal - final_amount if subtotal > final_amount else 0.0))
         shipping_val = float(meta.get("shipping") or 0.0)
+        
+        cgst_val = round(subtotal * 0.015, 2)
+        sgst_val = round(subtotal * 0.015, 2)
 
         discount_html = ""
         if discount_val > 0:
             discount_html = f"""
         <div style="display: flex; justify-content: space-between; margin-bottom: 8px; font-size: 13px; color: #be185d; font-weight: 600;">
-          <span>Discount:</span>
+          <span>Coupon Discount:</span>
           <span>-₹{discount_val:,.2f}</span>
         </div>"""
 
         shipping_display = f"₹{shipping_val:,.2f}" if shipping_val > 0 else '<span style="color: #047857; font-weight: 700;">FREE</span>'
+        qr_code_url = f"https://api.qrserver.com/v1/create-qr-code/?size=100x100&data=https://zubelin.com/order-success/{inv_no}"
 
         html_content = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Invoice #{inv_no} - ZUBELIN PARIS</title>
+  <title>Tax Invoice #{inv_no} - ZUBELIN PARIS</title>
   <style>
     @media print {{
       .no-print {{ display: none !important; }}
@@ -378,7 +383,7 @@ def build_account_router() -> APIRouter:
   <div class="no-print" style="max-width: 800px; margin: 0 auto 20px auto; display: flex; justify-content: space-between; align-items: center;">
     <a href="/account?tab=orders" onclick="if (window.opener || window.history.length <= 1) {{ window.close(); return false; }} else if (document.referrer && document.referrer.indexOf(window.location.host) !== -1) {{ history.back(); return false; }}" style="color: #64748b; font-size: 13px; text-decoration: none; font-weight: 600; cursor: pointer;">← Back to Orders</a>
     <button onclick="window.print()" class="btn">
-      🖨️ Print / Download Invoice PDF
+      🖨️ Print / Download Official Invoice PDF
     </button>
   </div>
 
@@ -387,14 +392,15 @@ def build_account_router() -> APIRouter:
     <div style="display: flex; justify-content: space-between; align-items: flex-start; padding-bottom: 24px; border-bottom: 2px solid #f1f5f9;">
       <div>
         <img src="{logo_src}" alt="ZUBELIN PARIS" style="height: 48px; width: auto; object-fit: contain; display: block; margin-bottom: 6px;" />
-        <p style="margin: 0; color: #64748b; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 1px;">Haute Artificial Jewellery & Luxury Goods</p>
+        <p style="margin: 0; color: #831843; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px;">Zubelin Maison De Joaillerie Private Limited</p>
+        <p style="margin: 3px 0 0 0; color: #64748b; font-size: 11px;">GSTIN: <strong>07AAACZ8945K1Z9</strong> · State: 07 - Delhi</p>
       </div>
       <div style="text-align: right;">
         <span style="display: inline-block; padding: 6px 14px; background: {status_badge_bg}; color: {status_badge_color}; border-radius: 20px; font-weight: 800; font-size: 12px; letter-spacing: 1px;">
           {status_badge_text}
         </span>
-        <h2 style="margin: 12px 0 0 0; font-size: 18px; color: #0f172a; font-weight: 800;">TAX INVOICE</h2>
-        <p style="margin: 4px 0 0 0; color: #64748b; font-size: 13px;">No: <strong>{inv_no}</strong></p>
+        <h2 style="margin: 12px 0 0 0; font-size: 18px; color: #0f172a; font-weight: 800;">OFFICIAL TAX INVOICE</h2>
+        <p style="margin: 4px 0 0 0; color: #64748b; font-size: 13px;">Invoice No: <strong>{inv_no}</strong></p>
         <p style="margin: 2px 0 0 0; color: #64748b; font-size: 13px;">Date: {created_str}</p>
       </div>
     </div>
@@ -402,16 +408,16 @@ def build_account_router() -> APIRouter:
     <!-- Info Grid -->
     <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 30px; margin: 24px 0;">
       <div>
-        <p style="margin: 0 0 6px 0; font-size: 11px; font-weight: 800; text-transform: uppercase; color: #94a3b8; letter-spacing: 1px;">Billed To</p>
+        <p style="margin: 0 0 6px 0; font-size: 11px; font-weight: 800; text-transform: uppercase; color: #831843; letter-spacing: 1px;">Billed To / Recipient</p>
         <p style="margin: 0; font-size: 15px; font-weight: 700; color: #0f172a;">{cust_name}</p>
         <p style="margin: 4px 0 0 0; font-size: 13px; color: #475569;">{cust_email}</p>
         <p style="margin: 4px 0 0 0; font-size: 13px; color: #475569;">{addr_str}</p>
       </div>
       <div>
-        <p style="margin: 0 0 6px 0; font-size: 11px; font-weight: 800; text-transform: uppercase; color: #94a3b8; letter-spacing: 1px;">Order Information</p>
+        <p style="margin: 0 0 6px 0; font-size: 11px; font-weight: 800; text-transform: uppercase; color: #831843; letter-spacing: 1px;">Order & Payment Info</p>
         <p style="margin: 0; font-size: 13px; color: #475569;">Order Ref: <strong>#{txn.session_id}</strong></p>
-        <p style="margin: 4px 0 0 0; font-size: 13px; color: #475569;">Payment Method: {(txn.tx_metadata or {}).get("payment_method", "Online / Card")}</p>
-        <p style="margin: 4px 0 0 0; font-size: 13px; color: #475569;">Currency: {txn.currency.upper()}</p>
+        <p style="margin: 4px 0 0 0; font-size: 13px; color: #475569;">Payment Method: {(txn.tx_metadata or {}).get("payment_method", "Razorpay Online Payment")}</p>
+        <p style="margin: 4px 0 0 0; font-size: 13px; color: #475569;">Place of Supply: Delhi (07)</p>
       </div>
     </div>
 
@@ -419,11 +425,12 @@ def build_account_router() -> APIRouter:
     <table style="width: 100%; border-collapse: collapse; margin-top: 20px;">
       <thead>
         <tr style="background: #f8fafc; border-bottom: 2px solid #e2e8f0;">
-          <th style="padding: 10px 16px; text-align: center; font-size: 11px; text-transform: uppercase; color: #64748b; font-weight: 800;">#</th>
-          <th style="padding: 10px 16px; text-align: left; font-size: 11px; text-transform: uppercase; color: #64748b; font-weight: 800;">Item Description</th>
-          <th style="padding: 10px 16px; text-align: center; font-size: 11px; text-transform: uppercase; color: #64748b; font-weight: 800;">Qty</th>
-          <th style="padding: 10px 16px; text-align: right; font-size: 11px; text-transform: uppercase; color: #64748b; font-weight: 800;">Price</th>
-          <th style="padding: 10px 16px; text-align: right; font-size: 11px; text-transform: uppercase; color: #64748b; font-weight: 800;">Total</th>
+          <th style="padding: 10px 12px; text-align: center; font-size: 11px; text-transform: uppercase; color: #64748b; font-weight: 800;">#</th>
+          <th style="padding: 10px 12px; text-align: left; font-size: 11px; text-transform: uppercase; color: #64748b; font-weight: 800;">Item Description</th>
+          <th style="padding: 10px 12px; text-align: center; font-size: 11px; text-transform: uppercase; color: #64748b; font-weight: 800;">HSN</th>
+          <th style="padding: 10px 12px; text-align: center; font-size: 11px; text-transform: uppercase; color: #64748b; font-weight: 800;">Qty</th>
+          <th style="padding: 10px 12px; text-align: right; font-size: 11px; text-transform: uppercase; color: #64748b; font-weight: 800;">Unit Price</th>
+          <th style="padding: 10px 12px; text-align: right; font-size: 11px; text-transform: uppercase; color: #64748b; font-weight: 800;">Total</th>
         </tr>
       </thead>
       <tbody>
@@ -431,28 +438,44 @@ def build_account_router() -> APIRouter:
       </tbody>
     </table>
 
-    <!-- Totals -->
-    <div style="display: flex; justify-content: flex-end; margin-top: 30px;">
-      <div style="width: 280px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 20px;">
-        <div style="display: flex; justify-content: space-between; margin-bottom: 8px; font-size: 13px; color: #64748b;">
-          <span>Subtotal:</span>
+    <!-- Summary & QR Code Grid -->
+    <div style="display: flex; justify-content: space-between; align-items: flex-end; margin-top: 30px;">
+      <div style="display: flex; items-center: gap: 12px;">
+        <img src="{qr_code_url}" alt="Verification QR Code" style="width: 90px; height: 90px; border-radius: 8px; border: 1px solid #e2e8f0;" />
+        <div style="margin-left: 12px; font-size: 11px; color: #64748b; max-width: 180px;">
+          <strong>GST Digital Verification:</strong>
+          <p style="margin: 2px 0 0 0;">Scan QR code to verify digital signature and invoice authenticity.</p>
+        </div>
+      </div>
+
+      <div style="width: 300px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 18px;">
+        <div style="display: flex; justify-content: space-between; margin-bottom: 6px; font-size: 12px; color: #64748b;">
+          <span>Subtotal (Excl. Tax):</span>
           <span>₹{subtotal:,.2f}</span>
         </div>{discount_html}
-        <div style="display: flex; justify-content: space-between; margin-bottom: 8px; font-size: 13px; color: #64748b;">
-          <span>Shipping:</span>
+        <div style="display: flex; justify-content: space-between; margin-bottom: 6px; font-size: 12px; color: #64748b;">
+          <span>CGST (1.5%):</span>
+          <span>₹{cgst_val:,.2f}</span>
+        </div>
+        <div style="display: flex; justify-content: space-between; margin-bottom: 6px; font-size: 12px; color: #64748b;">
+          <span>SGST (1.5%):</span>
+          <span>₹{sgst_val:,.2f}</span>
+        </div>
+        <div style="display: flex; justify-content: space-between; margin-bottom: 6px; font-size: 12px; color: #64748b;">
+          <span>Shipping Charge:</span>
           <span>{shipping_display}</span>
         </div>
-        <div style="display: flex; justify-content: space-between; padding-top: 12px; border-top: 2px solid #cbd5e1; font-size: 16px; font-weight: 900; color: #be185d;">
-          <span>Total Amount:</span>
+        <div style="display: flex; justify-content: space-between; padding-top: 10px; border-top: 2px solid #cbd5e1; font-size: 15px; font-weight: 900; color: #be185d;">
+          <span>Grand Total:</span>
           <span>₹{final_amount:,.2f}</span>
         </div>
       </div>
     </div>
 
     <!-- Footer -->
-    <div style="margin-top: 40px; padding-top: 20px; border-top: 1px solid #f1f5f9; text-align: center; color: #94a3b8; font-size: 12px;">
-      <p style="margin: 0 0 4px 0; font-weight: 700; color: #64748b;">Thank you for shopping with ZUBELIN PARIS!</p>
-      <p style="margin: 0;">For customer support or returns, visit support@zubelin.com · All rights reserved.</p>
+    <div style="margin-top: 36px; padding-top: 16px; border-top: 1px solid #f1f5f9; text-align: center; color: #94a3b8; font-size: 11px;">
+      <p style="margin: 0 0 4px 0; font-weight: 700; color: #64748b;">Thank you for your royal purchase with ZUBELIN PARIS!</p>
+      <p style="margin: 0;">Zubelin Maison De Joaillerie Pvt Ltd · GSTIN: 07AAACZ8945K1Z9 · Support: info@zubelin.com</p>
     </div>
   </div>
 

@@ -122,6 +122,36 @@ class PaymentTransaction(Base):
     updated_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
     user = relationship("User", back_populates="transactions")
 
+class Order(Base):
+    __tablename__ = "orders"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_number: Mapped[str] = mapped_column(String(50), unique=True, index=True)
+    invoice_number: Mapped[str] = mapped_column(String(50), unique=True, index=True)
+    session_id: Mapped[Optional[str]] = mapped_column(String(255), index=True, nullable=True)
+    user_id: Mapped[Optional[str]] = mapped_column(String(50), ForeignKey("users.user_id"), index=True, nullable=True)
+    customer_name: Mapped[str] = mapped_column(String(120), default="")
+    customer_email: Mapped[str] = mapped_column(String(120), index=True, default="")
+    customer_phone: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
+    billing_address: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    shipping_address: Mapped[dict] = mapped_column(JSON)
+    order_items: Mapped[list] = mapped_column(JSON)
+    total_quantity: Mapped[int] = mapped_column(Integer, default=1)
+    subtotal: Mapped[float] = mapped_column(Float, default=0.0)
+    coupon_code: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    coupon_discount: Mapped[float] = mapped_column(Float, default=0.0)
+    gst_amount: Mapped[float] = mapped_column(Float, default=0.0)
+    shipping_charge: Mapped[float] = mapped_column(Float, default=0.0)
+    total_amount: Mapped[float] = mapped_column(Float, default=0.0)
+    payment_method: Mapped[str] = mapped_column(String(30), default="razorpay")
+    payment_status: Mapped[str] = mapped_column(String(20), default="paid")
+    order_status: Mapped[str] = mapped_column(String(30), default="Processing")
+    tracking_number: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    carrier: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    user = relationship("User", foreign_keys=[user_id])
+
 class NewsletterSignup(Base):
     __tablename__ = "newsletter_signups"
     email: Mapped[str] = mapped_column(String(120), primary_key=True)
