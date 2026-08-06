@@ -287,6 +287,20 @@ class EmailAnalytics(Base):
     total_clicked: Mapped[int] = mapped_column(Float, default=0)
     total_unsubscribed: Mapped[int] = mapped_column(Float, default=0)
 
+class ProductReview(Base):
+    __tablename__ = "product_reviews"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    product_slug: Mapped[str] = mapped_column(String(120), index=True)
+    user_name: Mapped[str] = mapped_column(String(100))
+    user_email: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    rating: Mapped[int] = mapped_column(Float, default=5.0)
+    title: Mapped[str] = mapped_column(String(200))
+    comment: Mapped[str] = mapped_column(Text)
+    image_url: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
+    is_verified_buyer: Mapped[bool] = mapped_column(Boolean, default=True)
+    helpful_count: Mapped[int] = mapped_column(Float, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
 
 # ---------------------- Dependency & Init ----------------------
 async def get_db():

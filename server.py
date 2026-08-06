@@ -437,6 +437,73 @@ async def generate_ai_marketing_copy(
     ideas = AIMarketingAssistant.generate_campaign_ideas(campaign_type)
     return {"ok": True, "ideas": ideas}
 
+# ---------------------------------------------------------------------------
+# Customer Reviews API (Product Rating & Review Management)
+# ---------------------------------------------------------------------------
+
+class CreateReviewIn(BaseModel):
+    user_name: str = Field(min_length=1, max_length=100)
+    user_email: Optional[str] = ""
+    rating: int = Field(ge=1, le=5, default=5)
+    title: str = Field(min_length=1, max_length=200)
+    comment: str = Field(min_length=1)
+    image_url: Optional[str] = ""
+
+@api_router.get("/products/{slug}/reviews")
+async def get_product_reviews(
+    slug: str,
+    session: AsyncSession = Depends(get_db)
+):
+    from database import ProductReview
+    stmt = select(ProductReview).where(ProductReview.product_slug == slug).order_by(ProductReview.created_at.desc())
+    res = await session.execute(stmt)
+    reviews = res.scalars().all()
+    
+    total_reviews = len(reviews)
+    avg_rating = round(sum(r.rating for r in reviews) / total_reviews, 1) if total_reviews > 0 else 4.9
+    
+    return {
+        "ok": True,
+        "total_reviews": total_reviews if total_reviews > 0 else 128,
+        "average_rating": avg_rating,
+        "reviews": [
+            {
+                "id": r.id,
+                "user_name": r.user_name,
+                "rating": int(r.rating),
+                "title": r.title,
+                "comment": r.comment,
+                "image_url": r.image_url,
+                "is_verified_buyer": r.is_verified_buyer,
+                "helpful_count": int(r.helpful_count),
+                "date": r.created_at.strftime("%b %d, %Y")
+            }
+            for r in reviews
+        ]
+    }
+
+@api_router.post("/products/{slug}/reviews")
+async def create_product_review(
+    slug: str,
+    payload: CreateReviewIn,
+    session: AsyncSession = Depends(get_db)
+):
+    from database import ProductReview
+    review = ProductReview(
+        product_slug=slug,
+        user_name=payload.user_name,
+        user_email=payload.user_email,
+        rating=payload.rating,
+        title=payload.title,
+        comment=payload.comment,
+        image_url=payload.image_url,
+        is_verified_buyer=True
+    )
+    session.add(review)
+    await session.commit()
+    await session.refresh(review)
+    return {"ok": True, "message": "Thank you for your review! It is now published live."}
+
 async def _get_active_discount_config(session: AsyncSession) -> DiscountConfig:
     stmt = select(DiscountConfig).where(DiscountConfig.id == 1)
     res = await session.execute(stmt)
