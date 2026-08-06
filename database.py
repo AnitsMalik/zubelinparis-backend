@@ -369,6 +369,109 @@ class ReviewReport(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 
+# ---------------------- STEP 14 Database Models ----------------------
+
+class OrderItem(Base):
+    __tablename__ = "order_items"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_number: Mapped[str] = mapped_column(String(50), index=True)
+    product_slug: Mapped[str] = mapped_column(String(120), index=True)
+    product_name: Mapped[str] = mapped_column(String(255))
+    product_image: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
+    unit_price: Mapped[float] = mapped_column(Float, default=0.0)
+    quantity: Mapped[int] = mapped_column(Integer, default=1)
+    taxable_value: Mapped[float] = mapped_column(Float, default=0.0)
+    gst_rate: Mapped[float] = mapped_column(Float, default=3.0)
+    total_price: Mapped[float] = mapped_column(Float, default=0.0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+class OrderStatusHistory(Base):
+    __tablename__ = "order_status_history"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_number: Mapped[str] = mapped_column(String(50), index=True)
+    previous_status: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    new_status: Mapped[str] = mapped_column(String(50))
+    changed_by: Mapped[str] = mapped_column(String(50), default="system")
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+class Payment(Base):
+    __tablename__ = "payments"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_number: Mapped[str] = mapped_column(String(50), index=True)
+    session_id: Mapped[Optional[str]] = mapped_column(String(255), index=True, nullable=True)
+    payment_method: Mapped[str] = mapped_column(String(50), default="razorpay")
+    payment_status: Mapped[str] = mapped_column(String(30), default="paid")
+    transaction_id: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    amount: Mapped[float] = mapped_column(Float, default=0.0)
+    currency: Mapped[str] = mapped_column(String(10), default="INR")
+    gateway_response: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+class ShippingDetail(Base):
+    __tablename__ = "shipping_details"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_number: Mapped[str] = mapped_column(String(50), index=True)
+    carrier: Mapped[str] = mapped_column(String(100), default="Blue Dart Express")
+    tracking_number: Mapped[str] = mapped_column(String(100), index=True)
+    awb_code: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    estimated_delivery: Mapped[Optional[str]] = mapped_column(String(100), default="3-5 Business Days")
+    shipping_status: Mapped[str] = mapped_column(String(50), default="In Transit")
+    live_tracking_url: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
+    shipped_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    delivered_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+class OrderReturn(Base):
+    __tablename__ = "returns"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_number: Mapped[str] = mapped_column(String(50), index=True)
+    user_id: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    reason: Mapped[str] = mapped_column(String(255))
+    comments: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    inspection_images: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
+    status: Mapped[str] = mapped_column(String(30), default="Return Requested")
+    refund_amount: Mapped[float] = mapped_column(Float, default=0.0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+class OrderRefund(Base):
+    __tablename__ = "refunds"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_number: Mapped[str] = mapped_column(String(50), index=True)
+    return_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    amount: Mapped[float] = mapped_column(Float, default=0.0)
+    refund_method: Mapped[str] = mapped_column(String(50), default="Original Payment Method")
+    refund_status: Mapped[str] = mapped_column(String(30), default="Processed")
+    transaction_id: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    processed_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+class Notification(Base):
+    __tablename__ = "notifications"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[Optional[str]] = mapped_column(String(50), nullable=True, index=True)
+    email: Mapped[Optional[str]] = mapped_column(String(120), nullable=True, index=True)
+    phone: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
+    order_number: Mapped[Optional[str]] = mapped_column(String(50), nullable=True, index=True)
+    channel: Mapped[str] = mapped_column(String(20), default="Email")
+    notification_type: Mapped[str] = mapped_column(String(50), default="Order Placed")
+    message: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(20), default="Sent")
+    sent_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+class Coupon(Base):
+    __tablename__ = "coupons"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    code: Mapped[str] = mapped_column(String(50), unique=True, index=True)
+    discount_percent: Mapped[float] = mapped_column(Float, default=10.0)
+    max_discount: Mapped[float] = mapped_column(Float, default=500.0)
+    min_order_amount: Mapped[float] = mapped_column(Float, default=999.0)
+    usage_limit: Mapped[int] = mapped_column(Integer, default=100)
+    used_count: Mapped[int] = mapped_column(Integer, default=0)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+
 # ---------------------- Dependency & Init ----------------------
 async def get_db():
     async with AsyncSessionLocal() as session:
