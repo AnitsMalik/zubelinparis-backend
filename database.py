@@ -180,6 +180,114 @@ class DeliveryPincode(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
 
+# ---------------------- Email Marketing Engine Models ----------------------
+
+class EmailTemplate(Base):
+    __tablename__ = "email_templates"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    template_key: Mapped[str] = mapped_column(String(50), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    category: Mapped[str] = mapped_column(String(50), default="General") # Welcome, Festival, Abandoned Cart, Launch, etc.
+    subject: Mapped[str] = mapped_column(String(200), default="")
+    preview_text: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    sections_json: Mapped[dict] = mapped_column(JSON, default={}) # Drag & drop layout tree
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+class EmailCampaign(Base):
+    __tablename__ = "email_campaigns"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    campaign_id: Mapped[str] = mapped_column(String(50), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(150))
+    campaign_type: Mapped[str] = mapped_column(String(50), default="Newsletter") # Newsletter, Flash Sale, Launch, Festival, etc.
+    subject: Mapped[str] = mapped_column(String(250))
+    preview_text: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    from_name: Mapped[str] = mapped_column(String(100), default="Zubelin Jewellery")
+    reply_email: Mapped[str] = mapped_column(String(120), default="info@zubelin.com")
+    status: Mapped[str] = mapped_column(String(30), default="Draft") # Draft, Scheduled, Sending, Sent, Cancelled
+    target_filter: Mapped[str] = mapped_column(String(50), default="Everyone") # Everyone, Customers, Subscribers, VIP, 30_Days
+    sections_json: Mapped[dict] = mapped_column(JSON, default={})
+    product_selection: Mapped[dict] = mapped_column(JSON, default={}) # { mode: 'best_sellers' | 'category' | 'manual', ids: [] }
+    scheduled_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    sent_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    
+    # KPIs & Metrics
+    total_recipients: Mapped[int] = mapped_column(Float, default=0)
+    sent_count: Mapped[int] = mapped_column(Float, default=0)
+    delivered_count: Mapped[int] = mapped_column(Float, default=0)
+    open_count: Mapped[int] = mapped_column(Float, default=0)
+    click_count: Mapped[int] = mapped_column(Float, default=0)
+    unsubscribe_count: Mapped[int] = mapped_column(Float, default=0)
+    bounce_count: Mapped[int] = mapped_column(Float, default=0)
+    
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+class CampaignProduct(Base):
+    __tablename__ = "campaign_products"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    campaign_id: Mapped[str] = mapped_column(String(50), index=True)
+    product_slug: Mapped[str] = mapped_column(String(120))
+    display_order: Mapped[int] = mapped_column(Float, default=0)
+
+class EmailSubscriber(Base):
+    __tablename__ = "email_subscribers"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    email: Mapped[str] = mapped_column(String(120), unique=True, index=True)
+    first_name: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
+    last_name: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
+    status: Mapped[str] = mapped_column(String(30), default="Subscribed") # Subscribed, Unsubscribed, Bounced
+    groups_json: Mapped[list] = mapped_column(JSON, default=["Newsletter"])
+    city: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
+    state: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
+    country: Mapped[Optional[str]] = mapped_column(String(80), default="India")
+    total_orders: Mapped[int] = mapped_column(Float, default=0)
+    total_spent: Mapped[float] = mapped_column(Float, default=0.0)
+    last_order_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    unsubscribe_token: Mapped[str] = mapped_column(String(64), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+class EmailGroup(Base):
+    __tablename__ = "email_groups"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), unique=True)
+    description: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    member_count: Mapped[int] = mapped_column(Float, default=0)
+
+class EmailLog(Base):
+    __tablename__ = "email_logs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    campaign_id: Mapped[Optional[str]] = mapped_column(String(50), index=True, nullable=True)
+    email: Mapped[str] = mapped_column(String(120), index=True)
+    subject: Mapped[str] = mapped_column(String(250))
+    status: Mapped[str] = mapped_column(String(30), default="Queued") # Queued, Sent, Delivered, Opened, Clicked, Failed
+    resend_id: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    opened_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    clicked_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    sent_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+class EmailSettings(Base):
+    __tablename__ = "email_settings"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    resend_api_key: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    sender_email: Mapped[str] = mapped_column(String(120), default="info@zubelin.com")
+    sender_name: Mapped[str] = mapped_column(String(100), default="Zubelin Jewellery")
+    reply_to: Mapped[str] = mapped_column(String(120), default="info@zubelin.com")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+class EmailAnalytics(Base):
+    __tablename__ = "email_analytics"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    date: Mapped[str] = mapped_column(String(20), unique=True, index=True) # YYYY-MM-DD
+    total_sent: Mapped[int] = mapped_column(Float, default=0)
+    total_delivered: Mapped[int] = mapped_column(Float, default=0)
+    total_opened: Mapped[int] = mapped_column(Float, default=0)
+    total_clicked: Mapped[int] = mapped_column(Float, default=0)
+    total_unsubscribed: Mapped[int] = mapped_column(Float, default=0)
+
+
 # ---------------------- Dependency & Init ----------------------
 async def get_db():
     async with AsyncSessionLocal() as session:

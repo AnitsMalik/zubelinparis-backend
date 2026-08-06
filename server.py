@@ -321,6 +321,122 @@ async def send_direct_whatsapp(
         "message": f"WhatsApp campaign ready for {clean_phone}!"
     }
 
+# ---------------------------------------------------------------------------
+# Professional Email Marketing & Automation Suite API
+# ---------------------------------------------------------------------------
+
+class RenderEmailPreviewIn(BaseModel):
+    sections: List[dict]
+    product_slugs: Optional[List[str]] = []
+    subject: Optional[str] = "✨ Exclusive Offer from Zubelin Jewellery"
+
+class CreateCampaignIn(BaseModel):
+    name: str = Field(min_length=1, max_length=150)
+    campaign_type: str = Field(default="Newsletter")
+    subject: str = Field(min_length=1, max_length=250)
+    preview_text: Optional[str] = ""
+    target_filter: str = Field(default="Everyone")
+    sections: List[dict]
+    product_selection: Optional[dict] = {}
+
+class CSVImportIn(BaseModel):
+    csv_text: str
+
+@api_router.get("/admin/email/campaigns")
+async def get_email_campaigns(
+    session: AsyncSession = Depends(get_db),
+    admin: User = Depends(require_admin)
+):
+    from email_services import CampaignService
+    return await CampaignService.get_all_campaigns(session)
+
+@api_router.post("/admin/email/campaigns")
+async def create_email_campaign(
+    payload: CreateCampaignIn,
+    session: AsyncSession = Depends(get_db),
+    admin: User = Depends(require_admin)
+):
+    from email_services import CampaignService
+    cmp = await CampaignService.create_campaign(session, payload.model_dump())
+    return {"ok": True, "campaign_id": cmp.campaign_id, "message": "Campaign created successfully!"}
+
+@api_router.post("/admin/email/builder/render-preview")
+async def render_email_preview(
+    payload: RenderEmailPreviewIn,
+    session: AsyncSession = Depends(get_db),
+    admin: User = Depends(require_admin)
+):
+    from email_services import ResponsiveEmailCompiler
+    
+    selected_products = []
+    if payload.product_slugs:
+        stmt = select(Product).where(Product.slug.in_(payload.product_slugs))
+        res = await session.execute(stmt)
+        prods = res.scalars().all()
+        selected_products = [
+            {
+                "title": p.title,
+                "price": p.price,
+                "slug": p.slug,
+                "image": p.images[0] if p.images else "",
+                "discount_percent": 25
+            }
+            for p in prods
+        ]
+    
+    if not selected_products:
+        selected_products = [
+            {
+                "title": "Royal Kundan Choker Set",
+                "price": 2499,
+                "slug": "royal-kundan-choker-set",
+                "image": "https://images.unsplash.com/photo-1599643478518-a784e5dc4c8f?w=500&q=80",
+                "discount_percent": 25
+            },
+            {
+                "title": "Solitaire Crystal Drop Earrings",
+                "price": 1299,
+                "slug": "solitaire-crystal-drop-earrings",
+                "image": "https://images.unsplash.com/photo-1535632066927-ab7c9ab60908?w=500&q=80",
+                "discount_percent": 25
+            }
+        ]
+
+    compiled_html = ResponsiveEmailCompiler.render_campaign_html(
+        sections=payload.sections,
+        products=selected_products,
+        context={"subject": payload.subject}
+    )
+    return {"ok": True, "html": compiled_html}
+
+@api_router.get("/admin/email/subscribers")
+async def get_email_subscribers_list(
+    filter: str = "Everyone",
+    session: AsyncSession = Depends(get_db),
+    admin: User = Depends(require_admin)
+):
+    from email_services import SubscriberService
+    return await SubscriberService.get_subscribers(session, filter)
+
+@api_router.post("/admin/email/subscribers/import-csv")
+async def import_subscribers_csv(
+    payload: CSVImportIn,
+    session: AsyncSession = Depends(get_db),
+    admin: User = Depends(require_admin)
+):
+    from email_services import SubscriberService
+    count = await SubscriberService.import_csv_subscribers(session, payload.csv_text)
+    return {"ok": True, "imported_count": count, "message": f"Successfully imported {count} subscribers!"}
+
+@api_router.post("/admin/email/ai-assist")
+async def generate_ai_marketing_copy(
+    campaign_type: str = "Newsletter",
+    admin: User = Depends(require_admin)
+):
+    from email_services import AIMarketingAssistant
+    ideas = AIMarketingAssistant.generate_campaign_ideas(campaign_type)
+    return {"ok": True, "ideas": ideas}
+
 async def _get_active_discount_config(session: AsyncSession) -> DiscountConfig:
     stmt = select(DiscountConfig).where(DiscountConfig.id == 1)
     res = await session.execute(stmt)
