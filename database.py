@@ -1,7 +1,7 @@
 import os
 from datetime import datetime, timezone
 from typing import Optional, List
-from sqlalchemy import String, DateTime, Boolean, Float, Text, ForeignKey, Column, Index, JSON, text, select
+from sqlalchemy import String, DateTime, Boolean, Float, Text, ForeignKey, Column, Index, JSON, Integer, text, select
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sessionmaker
 
@@ -290,15 +290,52 @@ class EmailAnalytics(Base):
 class ProductReview(Base):
     __tablename__ = "product_reviews"
     id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
+    order_id: Mapped[Optional[str]] = mapped_column(String(100), nullable=True, index=True)
+    order_item_id: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    product_id: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
     product_slug: Mapped[str] = mapped_column(String(120), index=True)
     user_name: Mapped[str] = mapped_column(String(100))
     user_email: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
-    rating: Mapped[int] = mapped_column(Float, default=5.0)
-    title: Mapped[str] = mapped_column(String(200))
+    rating: Mapped[int] = mapped_column(Integer, default=5)
+    title: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
     comment: Mapped[str] = mapped_column(Text)
     image_url: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
+    images: Mapped[Optional[str]] = mapped_column(Text, nullable=True) # JSON or newline separated URLs
+    video_url: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
+    recommend: Mapped[bool] = mapped_column(Boolean, default=True)
+    anonymous: Mapped[bool] = mapped_column(Boolean, default=False)
     is_verified_buyer: Mapped[bool] = mapped_column(Boolean, default=True)
-    helpful_count: Mapped[int] = mapped_column(Float, default=0)
+    status: Mapped[str] = mapped_column(String(20), default="approved") # "pending", "approved", "rejected", "hidden"
+    is_featured: Mapped[bool] = mapped_column(Boolean, default=False)
+    admin_reply: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    admin_reply_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    helpful_count: Mapped[int] = mapped_column(Integer, default=0)
+    report_count: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[Optional[datetime]] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+class ReviewImage(Base):
+    __tablename__ = "review_images"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    review_id: Mapped[int] = mapped_column(Integer, index=True)
+    image_url: Mapped[str] = mapped_column(String(512))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+class ReviewHelpful(Base):
+    __tablename__ = "review_helpful"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    review_id: Mapped[int] = mapped_column(Integer, index=True)
+    user_identifier: Mapped[str] = mapped_column(String(100), index=True) # User ID or IP address
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+class ReviewReport(Base):
+    __tablename__ = "review_reports"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    review_id: Mapped[int] = mapped_column(Integer, index=True)
+    user_identifier: Mapped[str] = mapped_column(String(100))
+    reason: Mapped[str] = mapped_column(String(255))
+    status: Mapped[str] = mapped_column(String(20), default="pending") # "pending", "resolved"
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 
@@ -318,6 +355,20 @@ async def init_db():
             "ALTER TABLE users ADD COLUMN email_verified TINYINT(1) DEFAULT 0",
             "ALTER TABLE users ADD COLUMN updated_at DATETIME NULL",
             "ALTER TABLE products ADD COLUMN details JSON NULL",
+            "ALTER TABLE product_reviews ADD COLUMN user_id INT NULL",
+            "ALTER TABLE product_reviews ADD COLUMN order_id VARCHAR(100) NULL",
+            "ALTER TABLE product_reviews ADD COLUMN order_item_id VARCHAR(100) NULL",
+            "ALTER TABLE product_reviews ADD COLUMN product_id VARCHAR(100) NULL",
+            "ALTER TABLE product_reviews ADD COLUMN images TEXT NULL",
+            "ALTER TABLE product_reviews ADD COLUMN video_url VARCHAR(512) NULL",
+            "ALTER TABLE product_reviews ADD COLUMN recommend TINYINT(1) DEFAULT 1",
+            "ALTER TABLE product_reviews ADD COLUMN anonymous TINYINT(1) DEFAULT 0",
+            "ALTER TABLE product_reviews ADD COLUMN status VARCHAR(20) DEFAULT 'approved'",
+            "ALTER TABLE product_reviews ADD COLUMN is_featured TINYINT(1) DEFAULT 0",
+            "ALTER TABLE product_reviews ADD COLUMN admin_reply TEXT NULL",
+            "ALTER TABLE product_reviews ADD COLUMN admin_reply_at DATETIME NULL",
+            "ALTER TABLE product_reviews ADD COLUMN report_count INT DEFAULT 0",
+            "ALTER TABLE product_reviews ADD COLUMN updated_at DATETIME NULL"
         ]
         for col_def in migrations:
             try:

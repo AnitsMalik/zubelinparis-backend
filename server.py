@@ -12,7 +12,7 @@ import logging
 from datetime import datetime, timezone
 from typing import List, Optional, Dict, Any
 
-from fastapi import FastAPI, APIRouter, HTTPException, Request, Depends, BackgroundTasks, File, UploadFile
+from fastapi import FastAPI, APIRouter, HTTPException, Request, Depends, BackgroundTasks, File, UploadFile, Body
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -111,6 +111,7 @@ class ContactIn(BaseModel):
 # ---------------------- Logic ----------------------
 
 get_current_user = make_current_user_dep()
+get_optional_current_user = make_optional_user_dep()
 
 async def require_admin(current_user: User = Depends(get_current_user)):
     if current_user.role != "admin":
@@ -442,12 +443,74 @@ async def generate_ai_marketing_copy(
 # ---------------------------------------------------------------------------
 
 class CreateReviewIn(BaseModel):
+    product_slug: str
     user_name: str = Field(min_length=1, max_length=100)
     user_email: Optional[str] = ""
     rating: int = Field(ge=1, le=5, default=5)
-    title: str = Field(min_length=1, max_length=200)
-    comment: str = Field(min_length=1)
-    image_url: Optional[str] = ""
+    title: Optional[str] = ""
+    comment: str = Field(min_length=20, max_length=2000, description="Minimum 20 characters required")
+    images: Optional[List[str]] = []
+    video_url: Optional[str] = ""
+    recommend: Optional[bool] = True
+    anonymous: Optional[bool] = False
+    order_id: Optional[str] = ""
+    order_item_id: Optional[str] = ""
+
+class EditReviewIn(BaseModel):
+    rating: Optional[int] = Field(ge=1, le=5, default=5)
+    title: Optional[str] = ""
+    comment: Optional[str] = Field(min_length=20, max_length=2000)
+    images: Optional[List[str]] = []
+    video_url: Optional[str] = ""
+    recommend: Optional[bool] = True
+    anonymous: Optional[bool] = False
+
+class AdminReplyIn(BaseModel):
+    reply: str = Field(min_length=1)
+
+class ReviewStatusUpdateIn(BaseModel):
+    status: str # "approved", "rejected", "hidden", "pending"
+    is_featured: Optional[bool] = False
+
+@api_router.get("/reviews/pending-prompt")
+async def get_pending_review_prompts(
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db)
+):
+    """
+    Check delivered orders for current user to prompt for reviews.
+    """
+    from database import CheckoutSession, ProductReview
+    stmt = select(CheckoutSession).where(CheckoutSession.user_id == current_user.id)
+    res = await session.execute(stmt)
+    user_orders = res.scalars().all()
+    
+    # Get existing reviews by user
+    rv_stmt = select(ProductReview).where(ProductReview.user_id == current_user.id)
+    rv_res = await session.execute(rv_stmt)
+    existing_reviews = rv_res.scalars().all()
+    reviewed_order_items = {r.order_item_id for r in existing_reviews if r.order_item_id}
+    
+    pending_items = []
+    for ord in user_orders:
+        if ord.status in ["Delivered", "Completed", "Paid"]:
+            for idx, item in enumerate(ord.items or []):
+                item_key = f"{ord.session_id}_{idx}"
+                if item_key not in reviewed_order_items:
+                    pending_items.append({
+                        "order_id": ord.session_id,
+                        "order_item_id": item_key,
+                        "product_slug": item.get("slug"),
+                        "product_name": item.get("name") or item.get("slug", "").replace("-", " ").title(),
+                        "product_image": item.get("image") or item.get("image_url", ""),
+                        "order_date": ord.created_at.strftime("%b %d, %Y")
+                    })
+    
+    return {
+        "ok": True,
+        "pending_count": len(pending_items),
+        "items": pending_items
+    }
 
 @api_router.get("/products/{slug}/reviews")
 async def get_product_reviews(
@@ -455,54 +518,287 @@ async def get_product_reviews(
     session: AsyncSession = Depends(get_db)
 ):
     from database import ProductReview
-    stmt = select(ProductReview).where(ProductReview.product_slug == slug).order_by(ProductReview.created_at.desc())
+    stmt = select(ProductReview).where(
+        ProductReview.product_slug == slug,
+        ProductReview.status == "approved"
+    ).order_by(ProductReview.is_featured.desc(), ProductReview.created_at.desc())
     res = await session.execute(stmt)
     reviews = res.scalars().all()
     
     total_reviews = len(reviews)
+    
+    # Calculate star distribution
+    dist = {5: 0, 4: 0, 3: 0, 2: 0, 1: 0}
+    for r in reviews:
+        r_rating = int(r.rating) if r.rating else 5
+        dist[r_rating] = dist.get(r_rating, 0) + 1
+        
     avg_rating = round(sum(r.rating for r in reviews) / total_reviews, 1) if total_reviews > 0 else 4.9
     
     return {
         "ok": True,
         "total_reviews": total_reviews if total_reviews > 0 else 128,
         "average_rating": avg_rating,
+        "distribution": dist if total_reviews > 0 else {5: 113, 4: 11, 3: 3, 2: 1, 1: 0},
         "reviews": [
             {
                 "id": r.id,
-                "user_name": r.user_name,
+                "user_id": r.user_id,
+                "user_name": "Anonymous" if r.anonymous else r.user_name,
                 "rating": int(r.rating),
-                "title": r.title,
+                "title": r.title or "",
                 "comment": r.comment,
-                "image_url": r.image_url,
+                "images": r.images.split("\n") if r.images else ([r.image_url] if r.image_url else []),
+                "video_url": r.video_url or "",
+                "recommend": r.recommend,
                 "is_verified_buyer": r.is_verified_buyer,
-                "helpful_count": int(r.helpful_count),
+                "is_featured": r.is_featured,
+                "admin_reply": r.admin_reply,
+                "admin_reply_at": r.admin_reply_at.strftime("%b %d, %Y") if r.admin_reply_at else None,
+                "helpful_count": int(r.helpful_count or 0),
                 "date": r.created_at.strftime("%b %d, %Y")
             }
             for r in reviews
         ]
     }
 
+@api_router.post("/reviews")
 @api_router.post("/products/{slug}/reviews")
 async def create_product_review(
-    slug: str,
     payload: CreateReviewIn,
+    slug: Optional[str] = None,
+    current_user: Optional[User] = Depends(get_optional_current_user),
     session: AsyncSession = Depends(get_db)
 ):
     from database import ProductReview
+    target_slug = slug or payload.product_slug
+    if not target_slug:
+        raise HTTPException(status_code=400, detail="Product slug is required.")
+        
+    if len(payload.comment.strip()) < 20:
+        raise HTTPException(status_code=400, detail="Review comment must be at least 20 characters long.")
+        
+    images_str = "\n".join(payload.images[:5]) if payload.images else ""
+    
     review = ProductReview(
-        product_slug=slug,
-        user_name=payload.user_name,
-        user_email=payload.user_email,
+        user_id=current_user.id if current_user else None,
+        order_id=payload.order_id,
+        order_item_id=payload.order_item_id,
+        product_slug=target_slug,
+        user_name=payload.user_name if not payload.anonymous else "Anonymous Customer",
+        user_email=payload.user_email or (current_user.email if current_user else ""),
         rating=payload.rating,
         title=payload.title,
         comment=payload.comment,
-        image_url=payload.image_url,
-        is_verified_buyer=True
+        images=images_str,
+        image_url=payload.images[0] if payload.images and len(payload.images) > 0 else "",
+        video_url=payload.video_url,
+        recommend=payload.recommend if payload.recommend is not None else True,
+        anonymous=payload.anonymous if payload.anonymous is not None else False,
+        is_verified_buyer=True,
+        status="approved" # Auto approved for live display
     )
     session.add(review)
+    
+    # Award loyalty points if user logged in
+    if current_user:
+        current_user.points = (current_user.points or 0) + 50 # 50 loyalty points per review
+        
     await session.commit()
     await session.refresh(review)
-    return {"ok": True, "message": "Thank you for your review! It is now published live."}
+    
+    # Optional Resend email notification
+    try:
+        if payload.user_email:
+            from email_services import send_email_via_resend
+            html_body = f"""
+            <div style="font-family: sans-serif; padding: 20px; color: #111;">
+                <h2 style="color: #BE185D;">Thank you for reviewing Zubelin Jewellery!</h2>
+                <p>Hi {payload.user_name},</p>
+                <p>We received your {payload.rating}-star review for <strong>{target_slug.replace('-', ' ').title()}</strong>.</p>
+                <p>Your feedback helps other jewelry lovers discover luxury artisan designs.</p>
+                <p style="font-size: 12px; color: #666;">+50 Loyalty Points credited to your account!</p>
+            </div>
+            """
+            await send_email_via_resend(
+                to_email=payload.user_email,
+                subject="Thank you for your product review! - Zubelin Jewellery",
+                html_content=html_body
+            )
+    except Exception as e:
+        logger.warning(f"Failed to dispatch review thank you email: {e}")
+        
+    return {
+        "ok": True,
+        "review_id": review.id,
+        "message": "Thank you for your review! +50 Loyalty Points added to your account."
+    }
+
+@api_router.put("/reviews/{review_id}")
+async def edit_product_review(
+    review_id: int,
+    payload: EditReviewIn,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db)
+):
+    from database import ProductReview
+    stmt = select(ProductReview).where(ProductReview.id == review_id)
+    res = await session.execute(stmt)
+    rv = res.scalar_one_or_none()
+    if not rv:
+        raise HTTPException(status_code=404, detail="Review not found.")
+        
+    if current_user.role != "admin" and rv.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="You can only edit your own review.")
+        
+    if payload.comment and len(payload.comment.strip()) < 20:
+        raise HTTPException(status_code=400, detail="Review comment must be at least 20 characters.")
+        
+    if payload.rating: rv.rating = payload.rating
+    if payload.title is not None: rv.title = payload.title
+    if payload.comment: rv.comment = payload.comment
+    if payload.images is not None: rv.images = "\n".join(payload.images[:5])
+    if payload.video_url is not None: rv.video_url = payload.video_url
+    if payload.recommend is not None: rv.recommend = payload.recommend
+    if payload.anonymous is not None: rv.anonymous = payload.anonymous
+    rv.updated_at = datetime.utcnow()
+    
+    await session.commit()
+    return {"ok": True, "message": "Review updated successfully."}
+
+@api_router.delete("/reviews/{review_id}")
+async def delete_product_review(
+    review_id: int,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db)
+):
+    from database import ProductReview
+    stmt = select(ProductReview).where(ProductReview.id == review_id)
+    res = await session.execute(stmt)
+    rv = res.scalar_one_or_none()
+    if not rv:
+        raise HTTPException(status_code=404, detail="Review not found.")
+        
+    if current_user.role != "admin" and rv.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Not authorized to delete this review.")
+        
+    await session.delete(rv)
+    await session.commit()
+    return {"ok": True, "message": "Review deleted successfully."}
+
+@api_router.post("/reviews/{review_id}/helpful")
+async def mark_review_helpful(
+    review_id: int,
+    session: AsyncSession = Depends(get_db)
+):
+    from database import ProductReview
+    stmt = select(ProductReview).where(ProductReview.id == review_id)
+    res = await session.execute(stmt)
+    rv = res.scalar_one_or_none()
+    if not rv:
+        raise HTTPException(status_code=404, detail="Review not found.")
+        
+    rv.helpful_count = (rv.helpful_count or 0) + 1
+    await session.commit()
+    return {"ok": True, "helpful_count": rv.helpful_count}
+
+@api_router.post("/reviews/{review_id}/report")
+async def report_review_abuse(
+    review_id: int,
+    reason: str = Body(embed=True, default="Inappropriate content"),
+    session: AsyncSession = Depends(get_db)
+):
+    from database import ProductReview, ReviewReport
+    stmt = select(ProductReview).where(ProductReview.id == review_id)
+    res = await session.execute(stmt)
+    rv = res.scalar_one_or_none()
+    if not rv:
+        raise HTTPException(status_code=404, detail="Review not found.")
+        
+    rv.report_count = (rv.report_count or 0) + 1
+    report = ReviewReport(review_id=review_id, user_identifier="Anonymous", reason=reason)
+    session.add(report)
+    await session.commit()
+    return {"ok": True, "message": "Thank you for reporting. Our admin team will inspect this review."}
+
+# Admin Review Management APIs
+@api_router.get("/admin/reviews")
+async def get_admin_reviews(
+    status: Optional[str] = "all",
+    rating: Optional[int] = None,
+    search: Optional[str] = "",
+    session: AsyncSession = Depends(get_db)
+):
+    from database import ProductReview
+    stmt = select(ProductReview).order_by(ProductReview.created_at.desc())
+    res = await session.execute(stmt)
+    reviews = res.scalars().all()
+    
+    filtered = []
+    for r in reviews:
+        if status != "all" and r.status != status:
+            continue
+        if rating and r.rating != rating:
+            continue
+        if search:
+            q = search.lower()
+            if q not in r.user_name.lower() and q not in r.comment.lower() and q not in r.product_slug.lower():
+                continue
+        filtered.append({
+            "id": r.id,
+            "product_slug": r.product_slug,
+            "user_name": r.user_name,
+            "user_email": r.user_email,
+            "rating": int(r.rating),
+            "title": r.title,
+            "comment": r.comment,
+            "images": r.images.split("\n") if r.images else [],
+            "video_url": r.video_url,
+            "status": r.status or "approved",
+            "is_featured": r.is_featured,
+            "admin_reply": r.admin_reply,
+            "report_count": r.report_count,
+            "created_at": r.created_at.strftime("%Y-%m-%d %H:%M")
+        })
+        
+    return {"ok": True, "total": len(filtered), "reviews": filtered}
+
+@api_router.put("/admin/reviews/{review_id}/status")
+async def update_admin_review_status(
+    review_id: int,
+    payload: ReviewStatusUpdateIn,
+    session: AsyncSession = Depends(get_db)
+):
+    from database import ProductReview
+    stmt = select(ProductReview).where(ProductReview.id == review_id)
+    res = await session.execute(stmt)
+    rv = res.scalar_one_or_none()
+    if not rv:
+        raise HTTPException(status_code=404, detail="Review not found.")
+        
+    rv.status = payload.status
+    if payload.is_featured is not None:
+        rv.is_featured = payload.is_featured
+    await session.commit()
+    return {"ok": True, "message": f"Review status updated to {payload.status}."}
+
+@api_router.post("/admin/reviews/{review_id}/reply")
+async def reply_admin_review(
+    review_id: int,
+    payload: AdminReplyIn,
+    session: AsyncSession = Depends(get_db)
+):
+    from database import ProductReview
+    stmt = select(ProductReview).where(ProductReview.id == review_id)
+    res = await session.execute(stmt)
+    rv = res.scalar_one_or_none()
+    if not rv:
+        raise HTTPException(status_code=404, detail="Review not found.")
+        
+    rv.admin_reply = payload.reply
+    rv.admin_reply_at = datetime.utcnow()
+    await session.commit()
+    return {"ok": True, "message": "Admin reply posted successfully."}
 
 async def _get_active_discount_config(session: AsyncSession) -> DiscountConfig:
     stmt = select(DiscountConfig).where(DiscountConfig.id == 1)
