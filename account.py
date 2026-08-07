@@ -340,10 +340,30 @@ def build_account_router() -> APIRouter:
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Tax Invoice #{inv_no} - ZUBELIN PARIS</title>
   <style>
+    @page {{
+      margin: 10mm;
+      size: A4 portrait;
+    }}
     @media print {{
-      .no-print {{ display: none !important; }}
-      body {{ padding: 0 !important; background: #fff !important; }}
-      .invoice-card {{ border: none !important; box-shadow: none !important; margin: 0 !important; max-width: 100% !important; }}
+      body {{
+        margin: 0 !important;
+        padding: 0 !important;
+        background: #ffffff !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+      }}
+      header, footer, nav, iframe, .no-print, .website-header, .website-footer {{
+        display: none !important;
+        height: 0 !important;
+        visibility: hidden !important;
+      }}
+      .invoice-card {{
+        border: none !important;
+        box-shadow: none !important;
+        margin: 0 !important;
+        max-width: 100% !important;
+        width: 100% !important;
+      }}
     }}
     body {{
       font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
