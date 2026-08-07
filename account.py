@@ -341,14 +341,14 @@ def build_account_router() -> APIRouter:
   <title>Tax Invoice #{inv_no} - ZUBELIN PARIS</title>
   <style>
     @page {{
-      margin: 10mm;
+      margin: 8mm;
       size: A4 portrait;
     }}
     @media print {{
-      body {{
+      html, body {{
+        background: #ffffff !important;
         margin: 0 !important;
         padding: 0 !important;
-        background: #ffffff !important;
         -webkit-print-color-adjust: exact !important;
         print-color-adjust: exact !important;
       }}
@@ -360,9 +360,16 @@ def build_account_router() -> APIRouter:
       .invoice-card {{
         border: none !important;
         box-shadow: none !important;
+        padding: 15px 20px !important;
         margin: 0 !important;
         max-width: 100% !important;
         width: 100% !important;
+      }}
+      tr {{
+        page-break-inside: avoid;
+      }}
+      .summary-section {{
+        page-break-inside: avoid;
       }}
     }}
     body {{
@@ -370,7 +377,7 @@ def build_account_router() -> APIRouter:
       background-color: #f8fafc;
       color: #1e293b;
       margin: 0;
-      padding: 30px 15px;
+      padding: 20px 15px;
     }}
     .invoice-card {{
       max-width: 800px;
@@ -379,7 +386,7 @@ def build_account_router() -> APIRouter:
       border: 1px solid #e2e8f0;
       border-radius: 16px;
       box-shadow: 0 10px 30px rgba(0, 0, 0, 0.05);
-      padding: 40px;
+      padding: 24px 30px;
     }}
     .btn {{
       display: inline-flex;
