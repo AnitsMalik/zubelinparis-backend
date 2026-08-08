@@ -6,7 +6,7 @@
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
-    "build": "node -e \"console.log('No build step required for Node.js backend')\"",
+    "build": "node -e \"import fs from 'fs'; if (!fs.existsSync('build')) fs.mkdirSync('build'); console.log('Build directory ready');\"",
     "dev": "nodemon index.js"
   },
   "dependencies": {
@@ -16,7 +16,7 @@
     "dotenv": "^16.4.5",
     "express": "^4.19.2",
     "jsonwebtoken": "^9.0.2",
-    "multer": "^1.4.5-lts.1",
+    "multer": "^2.0.0-rc.1",
     "mysql2": "^3.9.7",
     "razorpay": "^2.9.4",
     "resend": "^3.2.0",
