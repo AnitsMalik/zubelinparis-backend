@@ -1,0 +1,129 @@
+{
+  "theme": "dark",
+  "archetype": "5 (Luxury)",
+  "brand": {
+    "name": "Maison Noiré",
+    "tone": "Mysterious, elegant, timeless, intimate",
+    "mood": "Deep Noir, Candlelight, Silk, Glass reflection"
+  },
+  "typography": {
+    "fonts": {
+      "headings": "Playfair Display",
+      "body": "Manrope",
+      "mono": "JetBrains Mono"
+    },
+    "rules": {
+      "h1": "text-5xl sm:text-6xl+ font-serif tracking-tight font-light",
+      "h2": "text-3xl sm:text-4xl lg:text-5xl font-serif tracking-tight",
+      "h3": "text-2xl sm:text-3xl font-serif",
+      "h4": "text-xl sm:text-2xl font-serif",
+      "body": "text-base leading-relaxed font-sans text-neutral-300",
+      "overlines_labels": "uppercase text-xs tracking-[0.2em] font-sans text-neutral-400"
+    }
+  },
+  "colors": {
+    "base": {
+      "background": "#050505",
+      "surface": "#0a0a0a",
+      "surface_elevated": "#121212"
+    },
+    "accent": {
+      "primary": "#D4AF37",
+      "primary_hover": "#F3E5AB",
+      "secondary": "#4A0404",
+      "metallic": "#CD7F32"
+    },
+    "text": {
+      "primary": "#F5F5F5",
+      "secondary": "#A3A3A3",
+      "muted": "#525252"
+    },
+    "border": {
+      "default": "rgba(255, 255, 255, 0.1)",
+      "hover": "rgba(212, 175, 55, 0.3)"
+    }
+  },
+  "spacing_and_layout": {
+    "philosophy": "Generous Spacing: Use 2-3x more spacing than typical designs. Use p-16, p-24, p-32 for section padding.",
+    "grid_system": "MODE A: THE TETRIS GRID. Asymmetry, Visual Tension. Base Grid: grid-cols-1 md:grid-cols-12. Gap Strategy: gap-8 to gap-12.",
+    "alignment": "Optical Alignment over geometrical. Use left-align for paragraphs. Center-align hero selectively.",
+    "hero_overlay": "Max overlay opacity: bg-black/40. Use gradient overlay bg-gradient-to-t from-black via-black/40 to-transparent."
+  },
+  "surfaces_and_microthemes": {
+    "header": "Crystal Glass: bg-black/60 backdrop-blur-2xl border-b border-white/10 shadow-[0_8px_32px_rgba(0,0,0,0.5)]",
+    "cards": "Flat background (bg-[#0a0a0a]), 1px subtle border (border-white/10), hover: -translate-y-1 hover:border-[#D4AF37]/30 transition-all duration-500",
+    "images": "max-h-[80vh] md:max-h-none. Always use un-cropped or intentional editorial cropping."
+  },
+  "motion_and_interactions": {
+    "scroll": "Use Lenis for smooth momentum scrolling. It adds weight and premium feel.",
+    "hover": "Slight lift, border tint shifts toward gold, text color brightens.",
+    "entrance": "Staggered fade-up for product lists.",
+    "libraries": ["framer-motion", "lenis"]
+  },
+  "components_strategy": {
+    "buttons": "Shadcn based. Sharp edges or subtle 2px radius. bg-[#D4AF37] text-black hover:bg-[#F3E5AB] transition-colors. Or outline with border-white/20 hover:border-[#D4AF37].",
+    "forms": "Shadcn customized. bg-transparent border-b border-white/20 focus:border-[#D4AF37] rounded-none shadow-none.",
+    "cart": "Shadcn Sheet for slide-out cart. Glassmorphism backdrop.",
+    "navigation": "Sticky nav with glassmorphism. Visible links on desktop.",
+    "images": "Use standard img tag with motion.img for zoom-out effect on scroll/hover."
+  },
+  "media": {
+    "hero_images": [
+      {
+        "url": "https://images.unsplash.com/photo-1780943004195-3bd30f748872?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NTY2NzF8MHwxfHNlYXJjaHwyfHxsdXh1cnklMjBwZXJmdW1lJTIwYm90dGxlJTIwZGFyayUyMGJhY2tncm91bmR8ZW58MHx8fHwxNzgyMjEyNTQxfDA&ixlib=rb-4.1.0&q=85",
+        "category": "hero",
+        "description": "Givenchy perfume bottle on textured dark surface. Use for main landing hero."
+      }
+    ],
+    "product_images": [
+      {
+        "url": "https://images.pexels.com/photos/15096784/pexels-photo-15096784.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+        "category": "product",
+        "description": "Luxurious perfume bottle on rustic wood."
+      },
+      {
+        "url": "https://images.pexels.com/photos/36779953/pexels-photo-36779953.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+        "category": "product",
+        "description": "Artistic shot of a luxury perfume resting on textured fabric."
+      },
+      {
+        "url": "https://images.unsplash.com/photo-1737920459846-2d0318700658?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NTY2NzF8MHwxfHNlYXJjaHwzfHxsdXh1cnklMjBwZXJmdW1lJTIwYm90dGxlJTIwZGFyayUyMGJhY2tncm91bmR8ZW58MHx8fHwxNzgyMjEyNTQxfDA&ixlib=rb-4.1.0&q=85",
+        "category": "product",
+        "description": "Bottle of perfume sitting on top of a table."
+      }
+    ],
+    "editorial_images": [
+      {
+        "url": "https://images.pexels.com/photos/20194705/pexels-photo-20194705.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+        "category": "brand_story",
+        "description": "Elegant fashion portrait. Use in the 'About Maison Noiré' editorial section."
+      },
+      {
+        "url": "https://images.unsplash.com/photo-1675726205553-4e348f24da2c?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NTY2Nzd8MHwxfHNlYXJjaHwxfHxlZGl0b3JpYWwlMjBmYXNoaW9uJTIwcG9ydHJhaXQlMjBkYXJrfGVufDB8fHx8MTc4MjIxMjU0MXww&ixlib=rb-4.1.0&q=85",
+        "category": "brand_story",
+        "description": "Woman with a black shawl on her head in dark."
+      }
+    ],
+    "background_textures": [
+      {
+        "url": "https://images.pexels.com/photos/7718474/pexels-photo-7718474.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+        "category": "texture",
+        "description": "Monochrome dimly lit room with glass block window reflections. Use for parallax backgrounds."
+      }
+    ]
+  },
+  "testing": {
+    "attributes": "All interactive elements must include data-testid. E.g., data-testid='add-to-cart-button'"
+  },
+  "instructions_to_main_agent": [
+    "Use Playfair Display for all major headings and Manrope for body text.",
+    "Implement Lenis for smooth scrolling.",
+    "Build an asymmetrical editorial Tetris grid for the featured products and brand story sections.",
+    "Implement the cart using a Shadcn Sheet with a dark glassmorphism backdrop.",
+    "Form inputs should be minimalist, bottom border only, focus states illuminating in gold.",
+    "Ensure the hero image uses the provided givenchy perfume image with an appropriate bottom gradient overlay to allow text readability.",
+    "Integrate the provided editorial images into the brand story page to break up textual content.",
+    "Use Phosphor icons (e.g. ShoppingBag, X, Menu, ArrowRight) with Thin or Light weights.",
+    "Follow standard Stripe Checkout implementation."
+  ]
+}

@@ -1,0 +1,23 @@
+version: '3.8'
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      - PORT=8000
+      - HOST=0.0.0.0
+      - DATABASE_URL=sqlite+aiosqlite:///./zubelin.db
+      - JWT_SECRET=production_super_secret_jwt_key_change_in_prod_12345
+      - ADMIN_EMAIL=admin@zubelin.com
+      - ADMIN_PASSWORD=ChangeThisAdminPassword123!
+      - FRONTEND_URL=http://localhost:8000
+    restart: always
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/products"]
+      interval: 30s
+      timeout: 10s
+      retries: 3

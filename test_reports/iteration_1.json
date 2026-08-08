@@ -1,0 +1,74 @@
+{
+  "summary": "Tested Maison Noiré e-commerce backend + frontend. Backend (10/10 pytest passing): products listing, contact create+validation, checkout/session pricing (verified 285 + 240*2 = 765), invalid slug 400, empty cart 400, checkout/status, webhook wiring. Frontend: home/collection/product/about/contact pages render correctly; add-to-cart works; cart sheet checkout button present; contact form POST returns 200. CRITICAL frontend bug: cart is wiped from localStorage on any cross-route navigation, so /cart page is always empty and the /api/checkout/session flow from cartpage-checkout cannot be triggered.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "server.py:calculate_cart_total", "issue": "Return type annotation '(float, List[Dict])' is invalid Python typing; should be 'Tuple[float, List[Dict]]'. Cosmetic only — does not affect runtime."},
+      {"endpoint": "server.py logger", "issue": "logger is referenced inside checkout handlers (line 185, 227, 267) BEFORE it is defined (line 300). Currently works because handlers run after module import completes, but it is order-fragile. Move logger init above routes."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "CartContext.jsx",
+        "issue": "Cart is wiped from localStorage on every cross-route navigation (full page load). RCA: two useEffects race — the [state]-dep effect writes the initial empty {items:[]} to localStorage on first mount BEFORE the []-dep HYDRATE effect's dispatched re-render is committed, overwriting the previously saved cart. Repro: add an item on /product/noir-absolu (localStorage shows item), then page.goto('/cart') → localStorage is now {\"items\":[]} and the /cart page renders 'Your cart waits.' Confirmed via page.evaluate(localStorage.getItem).",
+        "selector": "/app/frontend/src/context/CartContext.jsx (lines 45-56)",
+        "priority": "CRITICAL"
+      },
+      {
+        "component": "Header",
+        "issue": "There is no header link/button to navigate to the standalone /cart page. The cart icon opens the CartSheet, but the CartSheet does not appear to expose a 'View full cart' link to /cart either. /cart is only reachable by direct URL, which makes the cartpage-checkout button effectively unreachable in normal user flow.",
+        "selector": "Header.jsx / CartSheet.jsx",
+        "priority": "MEDIUM"
+      },
+      {
+        "component": "CartSheet / DialogContent",
+        "issue": "Console warning: 'Missing Description or aria-describedby={undefined} for {DialogContent}'. Radix a11y warning — add a DialogDescription or aria-describedby.",
+        "selector": "CartSheet.jsx DialogContent",
+        "priority": "LOW"
+      }
+    ],
+    "integration_issues": [
+      {
+        "flow": "Cart → /cart page → Stripe checkout",
+        "issue": "Could not verify the /cart page → POST /api/checkout/session → stripe.com redirect flow because /cart always renders empty due to the localStorage wipe bug above. The cart-sheet checkout-button DOES exist and is wired (sheet rendered with item before bug manifested), but I did not click the in-sheet checkout-button — recommend retesting that path after the CartContext fix. Direct backend test of /api/checkout/session returns a valid checkout.stripe.com URL with amount=765.",
+        "affected_selectors": ["[data-testid='cartpage-checkout']", "[data-testid='checkout-button']"]
+      }
+    ],
+    "design_issues": [
+      {
+        "screen": "Collection page",
+        "issues": ["Product card label 'SIGNATURE' overlaps faintly with bottle image edge — minor visual nit; readable."]
+      }
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_backend.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "CRITICAL: Fix CartContext.jsx localStorage race. Recommended fix — gate the persistence effect behind a 'hydrated' ref/state flag so it only writes AFTER the HYDRATE has run. Example: const hydratedRef = useRef(false); in the read-effect set hydratedRef.current=true; in the write-effect early-return if !hydratedRef.current.",
+    "Add a visible link/button to navigate to /cart from header or cart sheet (e.g., 'View full cart' button in CartSheet pointing to /cart).",
+    "Add DialogDescription to CartSheet's DialogContent to silence Radix a11y warning.",
+    "(Nit) Move 'logger = logging.getLogger(__name__)' above the router/handlers in server.py so it is defined before being referenced inside exception blocks.",
+    "(Nit) Fix calculate_cart_total return annotation to Tuple[float, List[Dict]]."
+  ],
+  "critical_code_review_comments": [
+    "CartContext useEffect ordering causes data loss on every page load — must use a hydration flag.",
+    "Backend correctly recalculates checkout amount server-side from CATALOG and does not trust client-supplied prices (verified 765 USD for [noir-absolu x1 + velours-doux x2]).",
+    "Stripe session creation returns a valid https://checkout.stripe.com/* URL and persists a payment_transactions row with status=initiated/payment_status=pending.",
+    "Webhook endpoint is wired and returns 400 on invalid signature (expected); does not 404.",
+    "Contact endpoint validates EmailStr (422 on bad email) and persists to MongoDB; _id is correctly excluded from response via ContactMessageOut.",
+    "Frontend hardcoded PRODUCTS slugs match backend CATALOG slugs exactly."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_backend.py (new)"
+  ],
+  "success_rate": {"backend": "100% (10/10)", "frontend": "~70% — pages render and add-to-cart works in-memory, but cart persistence is broken which blocks the /cart → Stripe flow"},
+  "test_credentials": "N/A (no auth)",
+  "seed_data_creation": "Inserted one TEST_ contact message via API; not cleaned up (low-risk). One payment_transactions row created per checkout-session test.",
+  "retest_needed": true,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Backend is solid — re-run /app/backend/tests/test_backend.py to confirm. For frontend, after CartContext fix, verify: (1) add item on /product/noir-absolu, (2) navigate to /cart via SPA link or page.goto, (3) item still visible, (4) click [data-testid='cartpage-checkout'], (5) capture /api/checkout/session response and assert response.url contains 'stripe.com'. Also test in-sheet [data-testid='checkout-button'] which should also redirect to Stripe.",
+  "rca of the issue": "CartContext.jsx has two useEffects: one with [] deps that reads localStorage and dispatches HYDRATE; another with [state] deps that writes state to localStorage. On every fresh mount, both fire after the initial render where state={items:[]}. The HYDRATE dispatch is async (triggers a re-render), but the [state] effect from the FIRST render commit captures the initial empty state and executes localStorage.setItem(JSON.stringify({items:[]})), wiping the saved cart BEFORE HYDRATE's re-render commits and gets to write back the restored state. Verified directly: localStorage = '{\"items\":[{\"slug\":\"noir-absolu\",\"quantity\":1}]}' after add, then '{\"items\":[]}' immediately after page.goto('/cart'). Mitigation: introduce a hydration-complete ref/flag, and gate the write-effect on hydratedRef.current === true."
+}

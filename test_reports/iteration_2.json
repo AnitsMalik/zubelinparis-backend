@@ -1,0 +1,48 @@
+{
+  "summary": "Comprehensive auth + account testing for ZUBELIN PARIS. Backend pytest 16/17 passing (only brute-force lockout fails — see RCA). All frontend auth flows working: login (valid+invalid), signup (with password strength UI), forgot-password (dev_reset_url block visible), protected /account redirect to /login when logged out, account page tabs (profile/orders/addresses/wishlist/security) all present, header avatar dropdown with Profile/Orders/Addresses/Wishlist/Sign out, wishlist heart toggle works for logged-in users. Logged-in checkout records user_id in payment_transactions and shows up in /api/account/orders. Admin password was reset during testing and restored back to Zubelin#2026.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {
+        "endpoint": "POST /api/auth/login (brute-force lockout)",
+        "issue": "Lockout identifier uses request.client.host which behind the Kubernetes ingress equals the upstream ingress pod IP. Multiple ingress pods (observed 10.211.2.72 and 10.211.3.2) cause attempts to split across DIFFERENT identifiers, so the 5-fail threshold never triggers in production. 6 sequential wrong-password attempts from one client returned [401,401,401,401,401,401] instead of [401,401,401,401,401,429]. Fix: honor X-Forwarded-For (e.g. uvicorn --proxy-headers + --forwarded-allow-ips='*' or read request.headers.get('x-forwarded-for')) or key the identifier on email-only (slightly weaker but consistent).",
+        "priority": "MEDIUM"
+      }
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_auth_account.py",
+    "/app/backend/tests/test_backend.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "Fix brute-force lockout behind ingress: either enable uvicorn --proxy-headers in supervisor config and trust X-Forwarded-For (then derive identifier from forwarded IP), OR drop client_host from identifier and rate-limit on email only.",
+    "(Optional) Consider lowering LOGIN_ATTEMPT_LIMIT to 3 once the IP key is fixed, since the current 5-attempt window with IP+email is already permissive."
+  ],
+  "critical_code_review_comments": [
+    "auth.py: cookies set with samesite=lax + secure=true + httpOnly — correct for cross-origin SPA over HTTPS in preview.",
+    "auth.py: bcrypt used for password hashing (verified hash format $2b$ via verify_password roundtrip). seed_admin updates existing admin if password changed — correct idempotent seed.",
+    "auth.py: forgot-password returns identical response shape regardless of whether email exists — good anti-enumeration. dev_reset_url is only included when RESEND_API_KEY=re_REPLACE_ME — correct.",
+    "auth.py: reset-password marks token used and rejects reuse (verified 400 on reused token).",
+    "auth.py: refresh endpoint rotates BOTH access and refresh tokens — good rotation hygiene.",
+    "server.py CORS: allow_origins is restricted to [FRONTEND_URL, http://localhost:3000] (never '*'), with allow_credentials=True — correct for cookie auth.",
+    "server.py: /api/checkout/session uses Depends(get_optional_user) and stamps user_id on the transaction — verified via /api/account/orders.",
+    "account.py: all CRUD scoped by user_id and excludes _id from responses — clean.",
+    "Brute-force lockout identifier is broken behind the K8s ingress (see action_items) — main behavioral defect found in this iteration."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_auth_account.py (new)"
+  ],
+  "success_rate": {"backend": "94% (16/17)", "frontend": "100% on tested flows"},
+  "test_credentials": "Admin admin@zubelinparis.com / Zubelin#2026 — verified working after reset cycle in test_forgot_reset_admin_full_cycle.",
+  "seed_data_creation": "Created multiple TEST users via /api/auth/register with @gmail.com (pydantic-email accepts; @example.test is rejected). Inserted one address + wishlist row + one stripe payment_transaction (initiated/pending). No cleanup performed (test data isolated under unique emails).",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Re-run /app/backend/tests/test_auth_account.py to verify auth+account. The only failing test (TestBruteForceLockout) will keep failing until ingress IP handling is fixed — once fixed, also enable uvicorn --proxy-headers and verify X-Forwarded-For is honored. Frontend auth UI is fully wired with correct data-testids.",
+  "rca of the issue": "BRUTE-FORCE LOCKOUT FAILURE — in auth.py login handler: identifier = f'{client_host}:{email}' where client_host = request.client.host. Behind the Kubernetes ingress, request.client.host is the ingress controller pod IP, NOT the real client IP. Verified directly via db.login_attempts which shows two parallel records {identifier:'10.211.2.72:test_xxx@gmail.com', count:5} and {identifier:'10.211.3.2:test_xxx@gmail.com', count:1} for the same 6 attempts from one client. Because attempts are spread across multiple ingress-pod identifiers, no single identifier reaches the threshold of 5, so _check_lockout never raises 429. Mitigation: configure uvicorn with --proxy-headers --forwarded-allow-ips='*' (in supervisor backend command) and derive client IP from X-Forwarded-For; alternatively use only the email as identifier."
+}
