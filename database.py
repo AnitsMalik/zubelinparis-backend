@@ -471,6 +471,12 @@ class Coupon(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+class SiteSetting(Base):
+    __tablename__ = "site_settings"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String(100), unique=True, index=True)
+    value: Mapped[Optional[str]] = mapped_column(Text(length=16777215), nullable=True)  # MEDIUMTEXT
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
 
 # ---------------------- Dependency & Init ----------------------
@@ -489,6 +495,7 @@ async def init_db():
             "ALTER TABLE users ADD COLUMN email_verified TINYINT(1) DEFAULT 0",
             "ALTER TABLE users ADD COLUMN updated_at DATETIME NULL",
             "ALTER TABLE products ADD COLUMN details JSON NULL",
+            "ALTER TABLE products ADD COLUMN product_id VARCHAR(50) NULL",
             "ALTER TABLE product_reviews ADD COLUMN user_id INT NULL",
             "ALTER TABLE product_reviews ADD COLUMN order_id VARCHAR(100) NULL",
             "ALTER TABLE product_reviews ADD COLUMN order_item_id VARCHAR(100) NULL",

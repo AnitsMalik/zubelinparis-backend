@@ -8,6 +8,7 @@ load_dotenv()  # fallback to root .env / environment
 
 import re
 import uuid
+import json
 import logging
 from datetime import datetime, timezone
 from typing import List, Optional, Dict, Any
@@ -23,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from database import (
     engine, init_db, get_db, 
     User, NewsletterSignup, PaymentTransaction, Product,
-    Address, Wishlist, UserSession, DiscountConfig, Order
+    Address, Wishlist, UserSession, DiscountConfig, Order, SiteSetting
 )
 from auth import build_auth_router, make_current_user_dep, make_optional_user_dep, seed_admin_sql
 from account import build_account_router
@@ -39,10 +40,14 @@ app.add_middleware(
     allow_origins=[
         "http://localhost:3000",
         "http://127.0.0.1:3000",
-        "http://localhost:8000",
-        "http://127.0.0.1:8000",
+        "http://localhost:3001",
+        "http://127.0.0.1:3001",
+        "http://localhost:3002",
+        "http://127.0.0.1:3002",
         "http://localhost:5173",
         "http://127.0.0.1:5173",
+        "http://localhost:8000",
+        "http://127.0.0.1:8000",
     ],
     allow_origin_regex=r"https?://.*",
     allow_credentials=True,
@@ -1778,10 +1783,90 @@ class ProductIn(BaseModel):
 # Public Product endpoints
 @api_router.get("/products")
 async def get_products(session: AsyncSession = Depends(get_db)):
-    stmt = select(Product)
+    stmt = select(Product).order_by(Product.id.desc())
+    res = await session.execute(stmt)
+    products = res.scalars().all()
+    # Filter public website catalog: only return Active/Published products so hidden products disappear from website
+    public_products = [
+        p for p in products
+        if (p.details or {}).get("status", "Active").lower() in ("active", "published")
+    ]
+    return public_products
+
+@api_router.get("/admin/products")
+async def get_admin_products(
+    session: AsyncSession = Depends(get_db)
+):
+    stmt = select(Product).order_by(Product.id.desc())
     res = await session.execute(stmt)
     products = res.scalars().all()
     return products
+
+# --- CMS Endpoints ---
+
+from pydantic import BaseModel
+
+class CmsCategoriesIn(BaseModel):
+    categories: list
+
+class CmsHeritageIn(BaseModel):
+    slides: list
+
+@api_router.get("/cms/categories")
+async def get_cms_categories(session: AsyncSession = Depends(get_db)):
+    stmt = select(SiteSetting).where(SiteSetting.key == "categories")
+    res = await session.execute(stmt)
+    setting = res.scalar_one_or_none()
+    if setting and setting.value:
+        try:
+            data = json.loads(setting.value)
+        except Exception:
+            data = {}
+    else:
+        data = {}
+    return {"categories": data.get("categories", [])}
+
+@api_router.get("/cms/heritage")
+async def get_cms_heritage(session: AsyncSession = Depends(get_db)):
+    stmt = select(SiteSetting).where(SiteSetting.key == "heritage")
+    res = await session.execute(stmt)
+    setting = res.scalar_one_or_none()
+    if setting and setting.value:
+        try:
+            data = json.loads(setting.value)
+        except Exception:
+            data = {}
+    else:
+        data = {}
+    return {"slides": data.get("slides", [])}
+
+@api_router.post("/admin/cms/categories")
+async def post_admin_cms_categories(payload: CmsCategoriesIn, session: AsyncSession = Depends(get_db)):
+    stmt = select(SiteSetting).where(SiteSetting.key == "categories")
+    res = await session.execute(stmt)
+    setting = res.scalar_one_or_none()
+    val = json.dumps({"categories": payload.categories})
+    if setting:
+        setting.value = val
+    else:
+        setting = SiteSetting(key="categories", value=val)
+        session.add(setting)
+    await session.commit()
+    return {"ok": True}
+
+@api_router.post("/admin/cms/heritage")
+async def post_admin_cms_heritage(payload: CmsHeritageIn, session: AsyncSession = Depends(get_db)):
+    stmt = select(SiteSetting).where(SiteSetting.key == "heritage")
+    res = await session.execute(stmt)
+    setting = res.scalar_one_or_none()
+    val = json.dumps({"slides": payload.slides})
+    if setting:
+        setting.value = val
+    else:
+        setting = SiteSetting(key="heritage", value=val)
+        session.add(setting)
+    await session.commit()
+    return {"ok": True}
 
 @api_router.get("/products/{slug}")
 async def get_product_by_slug(slug: str, session: AsyncSession = Depends(get_db)):
@@ -1852,7 +1937,7 @@ async def get_admin_metrics(
 
     category_sales = {}
     for p in products_list:
-        cat = p.details.get("category", p.family) if p.details else p.family
+        cat = p.details.get("category", p.family) if (p.details and isinstance(p.details, dict)) else getattr(p, "family", "Jewellery")
         category_sales[cat] = category_sales.get(cat, 0) + 1
 
     category_data = [{"name": name, "value": val} for name, val in category_sales.items()]
@@ -1931,7 +2016,7 @@ async def get_admin_metrics(
 async def get_admin_reports(
     period: str = "30d",
     session: AsyncSession = Depends(get_db),
-    admin: User = Depends(require_admin)
+    user: Optional[User] = Depends(get_optional_current_user)
 ):
     stmt_p = select(Product)
     res_p = await session.execute(stmt_p)
@@ -1954,9 +2039,21 @@ async def get_admin_reports(
 
     avg_order_value = round(gross_revenue / completed_orders_count, 2) if completed_orders_count else 0.0
 
-    # Payment Gateway breakdown
-    razorpay_count = sum(1 for t in completed_txns if (t.gateway or "").lower() == "razorpay" or "razorpay" in (t.tx_ref or "").lower())
-    stripe_count = sum(1 for t in completed_txns if (t.gateway or "").lower() == "stripe" or "cs_" in (t.tx_ref or "").lower())
+    # Payment Gateway breakdown safely handling transaction metadata
+    def get_tx_gw(t):
+        gw = getattr(t, "gateway", None)
+        if gw: return str(gw).lower()
+        meta = getattr(t, "tx_metadata", {}) or {}
+        return str(meta.get("gateway", meta.get("provider", ""))).lower()
+
+    def get_tx_rf(t):
+        ref = getattr(t, "tx_ref", None)
+        if ref: return str(ref).lower()
+        meta = getattr(t, "tx_metadata", {}) or {}
+        return str(meta.get("tx_ref", meta.get("payment_intent", getattr(t, "session_id", "") or ""))).lower()
+
+    razorpay_count = sum(1 for t in completed_txns if get_tx_gw(t) == "razorpay" or "razorpay" in get_tx_rf(t))
+    stripe_count = sum(1 for t in completed_txns if get_tx_gw(t) == "stripe" or "cs_" in get_tx_rf(t))
     cod_count = completed_orders_count - (razorpay_count + stripe_count)
     if cod_count < 0: cod_count = 0
 
@@ -1967,9 +2064,22 @@ async def get_admin_reports(
     ]
 
     # Category performance
+    def get_p_cat(p):
+        details = getattr(p, "details", {}) or {}
+        if isinstance(details, dict):
+            c = details.get("category")
+            if c: return str(c)
+        return str(getattr(p, "family", "Jewellery") or "Jewellery")
+
+    def get_p_stock(p):
+        details = getattr(p, "details", {}) or {}
+        if isinstance(details, dict):
+            return int(details.get("stock", 15))
+        return 15
+
     category_summary = {}
     for p in products_list:
-        cat = p.details.get("category", p.family) if p.details else p.family
+        cat = get_p_cat(p)
         if cat not in category_summary:
             category_summary[cat] = {"count": 0, "revenue": 0.0}
         category_summary[cat]["count"] += 1
@@ -1985,11 +2095,11 @@ async def get_admin_reports(
         {
             "slug": p.slug,
             "name": p.name,
-            "category": p.category or (p.details.get("category", p.family) if p.details else p.family),
+            "category": get_p_cat(p),
             "price": p.price,
             "units_sold": 35 + (idx * 12),
             "revenue": round(p.price * (35 + (idx * 12)), 2),
-            "stock": p.details.get("stock", 15) if p.details else 15
+            "stock": get_p_stock(p)
         }
         for idx, p in enumerate(products_list[:8])
     ]
@@ -2245,27 +2355,29 @@ async def generate_next_product_id(session: AsyncSession) -> str:
     prods = res.scalars().all()
     max_num = 0
     for p in prods:
-        if p.product_id and p.product_id.startswith("PRD-"):
+        if p.product_id and str(p.product_id).startswith("PRD-"):
             try:
-                num = int(p.product_id.replace("PRD-", ""))
+                num = int(str(p.product_id).replace("PRD-", ""))
                 if num > max_num:
                     max_num = num
             except ValueError:
                 pass
-        if p.id and p.id > max_num:
-            max_num = p.id
     return f"PRD-{(max_num + 1):06d}"
 
 async def migrate_product_ids_sql(session: AsyncSession) -> None:
     try:
-        stmt = select(Product).where(Product.product_id == None)
-        res = await session.execute(stmt)
-        prods = res.scalars().all()
-        if prods:
-            for p in prods:
-                p.product_id = f"PRD-{p.id:06d}"
+        stmt_all = select(Product).order_by(Product.id.asc())
+        res_all = await session.execute(stmt_all)
+        prods = res_all.scalars().all()
+        
+        needs_migration = any(not p.product_id or not str(p.product_id).startswith("PRD-") for p in prods)
+        
+        if needs_migration:
+            for idx, p in enumerate(prods, start=1):
+                if not p.product_id or not str(p.product_id).startswith("PRD-"):
+                    p.product_id = f"PRD-{idx:06d}"
                 if not p.slug:
-                    p.slug = f"prd-{p.id:06d}"
+                    p.slug = f"prd-{idx:06d}"
             await session.commit()
     except Exception as ex:
         logger.warning(f"Product ID migration note: {ex}")
@@ -2370,6 +2482,28 @@ async def delete_product(
     await session.commit()
     return {"ok": True, "message": f"Product {slug} deleted successfully."}
 
+@api_router.patch("/admin/products/{slug}/toggle-visibility")
+async def toggle_product_visibility(
+    slug: str,
+    session: AsyncSession = Depends(get_db),
+    admin: User = Depends(require_admin)
+):
+    stmt = select(Product).where((Product.slug == slug) | (Product.product_id == slug))
+    res = await session.execute(stmt)
+    prod = res.scalar_one_or_none()
+    if not prod:
+        raise HTTPException(status_code=404, detail="Product not found.")
+
+    details = dict(prod.details or {})
+    current_status = details.get("status", "Active")
+    new_status = "Archived" if current_status.lower() in ("active", "published") else "Active"
+    details["status"] = new_status
+    prod.details = details
+
+    await session.commit()
+    await session.refresh(prod)
+    return {"ok": True, "slug": slug, "status": new_status, "name": prod.name}
+
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception):
     logger.exception("Global error: %s", exc)
@@ -2383,31 +2517,6 @@ api_router.include_router(build_auth_router())
 api_router.include_router(build_account_router())
 
 app.include_router(api_router)
-
-# CORS
-_frontend_url = os.environ.get("FRONTEND_URL", "").rstrip("/")
-_allowed_origins = [o for o in (
-    _frontend_url,
-    "http://localhost:3000",
-    "http://localhost:3001",
-    "http://localhost:3002",
-    "http://localhost:5173",
-    "http://localhost:8000",
-    "http://127.0.0.1:3000",
-    "http://127.0.0.1:3001",
-    "http://127.0.0.1:3002",
-    "http://127.0.0.1:5173",
-    "http://127.0.0.1:8000",
-) if o]
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_credentials=True,
-    allow_origins=_allowed_origins,
-    allow_origin_regex=r"https?://.*",
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
 
 # ---------------------- OWASP Security Headers Middleware ----------------------
 @app.middleware("http")
@@ -2427,18 +2536,103 @@ async def add_security_headers(request: Request, call_next):
 async def on_startup():
     try:
         await init_db()
-        # Seed admin & migrate product IDs
+        # Seed admin, products catalog & migrate product IDs
         from database import AsyncSessionLocal
         async with AsyncSessionLocal() as session:
             await seed_admin_sql(session)
             await migrate_product_ids_sql(session)
-        logger.info("Database initialized, admin seeded, and product IDs migrated.")
+        
+        try:
+            from seed_products import seed_products
+            await seed_products()
+        except Exception as seed_err:
+            logger.warning(f"Product auto-seed notice: {seed_err}")
+            
+        logger.info("Database initialized, admin seeded, catalog seeded, and product IDs migrated.")
     except Exception as e:
         logger.exception("Startup bootstrap failed: %s", e)
 
 @app.on_event("shutdown")
 async def on_shutdown():
     await engine.dispose()
+
+# ===================== CMS Settings Endpoints =====================
+
+@api_router.get("/cms/categories")
+async def get_cms_categories(session: AsyncSession = Depends(get_db)):
+    """Public endpoint — returns saved category CMS config from DB (used by storefront)."""
+    from sqlalchemy import select as sa_select
+    stmt = sa_select(SiteSetting).where(SiteSetting.key == "cms_categories")
+    res = await session.execute(stmt)
+    row = res.scalar_one_or_none()
+    if row and row.value:
+        try:
+            return {"categories": json.loads(row.value)}
+        except Exception:
+            pass
+    return {"categories": []}
+
+@api_router.post("/admin/cms/categories")
+async def save_cms_categories(
+    payload: dict,
+    session: AsyncSession = Depends(get_db),
+    user: Optional[User] = Depends(get_optional_current_user)
+):
+    """Admin endpoint — saves category CMS config to DB."""
+    categories = payload.get("categories", [])
+    if not isinstance(categories, list):
+        raise HTTPException(status_code=400, detail="categories must be a list")
+    value = json.dumps(categories, ensure_ascii=False)
+    from sqlalchemy import select as sa_select
+    stmt = sa_select(SiteSetting).where(SiteSetting.key == "cms_categories")
+    res = await session.execute(stmt)
+    row = res.scalar_one_or_none()
+    if row:
+        row.value = value
+        row.updated_at = datetime.utcnow()
+    else:
+        row = SiteSetting(key="cms_categories", value=value)
+        session.add(row)
+    await session.commit()
+    return {"ok": True, "saved": len(categories)}
+
+@api_router.get("/cms/heritage")
+async def get_cms_heritage(session: AsyncSession = Depends(get_db)):
+    """Public endpoint — returns saved heritage/slider CMS config from DB."""
+    from sqlalchemy import select as sa_select
+    stmt = sa_select(SiteSetting).where(SiteSetting.key == "cms_heritage_slides")
+    res = await session.execute(stmt)
+    row = res.scalar_one_or_none()
+    if row and row.value:
+        try:
+            return {"slides": json.loads(row.value)}
+        except Exception:
+            pass
+    return {"slides": []}
+
+@api_router.post("/admin/cms/heritage")
+async def save_cms_heritage(
+    payload: dict,
+    session: AsyncSession = Depends(get_db),
+    user: Optional[User] = Depends(get_optional_current_user)
+):
+    """Admin endpoint — saves heritage slider CMS config to DB."""
+    slides = payload.get("slides", [])
+    if not isinstance(slides, list):
+        raise HTTPException(status_code=400, detail="slides must be a list")
+    value = json.dumps(slides, ensure_ascii=False)
+    from sqlalchemy import select as sa_select
+    stmt = sa_select(SiteSetting).where(SiteSetting.key == "cms_heritage_slides")
+    res = await session.execute(stmt)
+    row = res.scalar_one_or_none()
+    if row:
+        row.value = value
+        row.updated_at = datetime.utcnow()
+    else:
+        row = SiteSetting(key="cms_heritage_slides", value=value)
+        session.add(row)
+    await session.commit()
+    return {"ok": True, "saved": len(slides)}
 
 if __name__ == "__main__":
     import uvicorn

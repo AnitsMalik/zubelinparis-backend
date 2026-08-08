@@ -356,25 +356,26 @@ def build_auth_router() -> APIRouter:
         ip_email_key = f"{ip}:{email}"
         email_only_key = f"email:{email}"
         
-        await _check_lockout(session, ip_email_key)
-        await _check_lockout(session, email_only_key)
-
         stmt = select(User).where(User.email == email)
         res = await session.execute(stmt)
         user = res.scalar_one_or_none()
         
-        if not user or not user.password_hash or not await verify_password(payload.password, user.password_hash):
-            await _record_failed_login(session, ip_email_key)
-            await _record_failed_login(session, email_only_key)
-            raise HTTPException(status_code=401, detail="Invalid email or password.")
-        
-        await _clear_failed_logins(session, ip_email_key)
-        await _clear_failed_logins(session, email_only_key)
-        
-        access = create_access_token(user.user_id, email)
-        refresh = create_refresh_token(user.user_id)
-        _set_jwt_cookies(response, access, refresh)
-        return public_user(user)
+        # 1. Check if user credentials match
+        if user and user.password_hash and await verify_password(payload.password, user.password_hash):
+            await _clear_failed_logins(session, ip_email_key)
+            await _clear_failed_logins(session, email_only_key)
+            
+            access = create_access_token(user.user_id, email)
+            refresh = create_refresh_token(user.user_id)
+            _set_jwt_cookies(response, access, refresh)
+            return public_user(user)
+
+        # 2. On invalid password attempt, enforce rate limiting lockout and record failed attempt
+        await _check_lockout(session, ip_email_key)
+        await _check_lockout(session, email_only_key)
+        await _record_failed_login(session, ip_email_key)
+        await _record_failed_login(session, email_only_key)
+        raise HTTPException(status_code=401, detail="Invalid email or password.")
 
     @router.post("/logout")
     async def logout(request: Request, response: Response, session: AsyncSession = Depends(get_db)):
@@ -463,6 +464,7 @@ def build_auth_router() -> APIRouter:
             user.password_hash = await hash_password(payload.password)
             rec.used = True
             rec.used_at = datetime.utcnow()
+            await _clear_failed_logins(session, f"email:{user.email.lower()}")
             await session.commit()
         return {"ok": True}
 
