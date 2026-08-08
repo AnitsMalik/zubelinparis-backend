@@ -2,12 +2,11 @@
   "name": "zubelin-artificial-backend",
   "version": "1.0.0",
   "description": "Node.js Express Backend for Zubelin Artificial Jewellery e-commerce",
-  "type": "module",
-  "main": "index.cjs",
+  "main": "app.js",
   "scripts": {
-    "start": "node index.cjs",
-    "build": "node -e \"import fs from 'fs'; if (!fs.existsSync('build')) fs.mkdirSync('build'); console.log('Build directory ready');\"",
-    "dev": "nodemon index.cjs"
+    "start": "node app.js",
+    "build": "node -e \"const fs = require('fs'); if (!fs.existsSync('build')) fs.mkdirSync('build'); console.log('Build directory ready');\"",
+    "dev": "nodemon app.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
@@ -16,9 +15,11 @@
     "dotenv": "^16.4.5",
     "express": "^4.19.2",
     "jsonwebtoken": "^9.0.2",
-    "multer": "^2.0.0-rc.1",
+    "multer": "^1.4.5-lts.1",
     "mysql2": "^3.9.7",
     "razorpay": "^2.9.4",
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0",
     "resend": "^3.2.0",
     "uuid": "^11.0.0"
   },

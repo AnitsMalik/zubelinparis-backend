@@ -1,8 +1,8 @@
-import express from 'express';
-import crypto from 'crypto';
-import Razorpay from 'razorpay';
-import { pool } from '../db.js';
-import { authMiddleware, optionalAuthMiddleware, adminOnlyMiddleware } from '../middleware/auth.js';
+const express = require('express');
+const crypto = require('crypto');
+const Razorpay = require('razorpay');
+const { pool } = require('../db.js');
+const { authMiddleware, optionalAuthMiddleware, adminOnlyMiddleware } = require('../middleware/auth.js');
 
 const router = express.Router();
 
@@ -490,4 +490,4 @@ router.get('/orders/tracking/:id', async (req, res) => {
   }
 });
 
-export default router;
+module.exports = router;

@@ -1,8 +1,8 @@
-import express from 'express';
-import crypto from 'crypto';
-import { Resend } from 'resend';
-import { pool } from '../db.js';
-import { adminOnlyMiddleware } from '../middleware/auth.js';
+const express = require('express');
+const crypto = require('crypto');
+const { Resend } = require('resend');
+const { pool } = require('../db.js');
+const { adminOnlyMiddleware } = require('../middleware/auth.js');
 
 const router = express.Router();
 
@@ -275,4 +275,4 @@ router.post('/admin/email/subscribers/import-csv', adminOnlyMiddleware, async (r
   }
 });
 
-export default router;
+module.exports = router;

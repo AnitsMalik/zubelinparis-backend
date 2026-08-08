@@ -1,9 +1,9 @@
-import express from 'express';
-import bcrypt from 'bcryptjs';
-import crypto from 'crypto';
-import jwt from 'jsonwebtoken';
-import { pool } from '../db.js';
-import { authMiddleware, createToken, getUserFromTokenOrSession } from '../middleware/auth.js';
+const express = require('express');
+const bcrypt = require('bcryptjs');
+const crypto = require('crypto');
+const jwt = require('jsonwebtoken');
+const { pool } = require('../db.js');
+const { authMiddleware, createToken, getUserFromTokenOrSession } = require('../middleware/auth.js');
 
 const router = express.Router();
 const JWT_SECRET = process.env.JWT_SECRET || '3444cf172f7683e1a343070e037871b982a4e65dec803282066c7e5a6ee3c62a';
@@ -359,4 +359,4 @@ router.post('/clear-lockout', async (req, res) => {
   }
 });
 
-export default router;
+module.exports = router;

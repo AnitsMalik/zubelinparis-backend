@@ -1,6 +1,6 @@
-import express from 'express';
-import { pool } from '../db.js';
-import { adminOnlyMiddleware } from '../middleware/auth.js';
+const express = require('express');
+const { pool } = require('../db.js');
+const { adminOnlyMiddleware } = require('../middleware/auth.js');
 
 const router = express.Router();
 
@@ -204,4 +204,4 @@ router.get('/admin/reports', adminOnlyMiddleware, async (req, res) => {
   }
 });
 
-export default router;
+module.exports = router;

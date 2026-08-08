@@ -1,7 +1,7 @@
-import express from 'express';
-import crypto from 'crypto';
-import { pool } from '../db.js';
-import { authMiddleware, optionalAuthMiddleware } from '../middleware/auth.js';
+const express = require('express');
+const crypto = require('crypto');
+const { pool } = require('../db.js');
+const { authMiddleware, optionalAuthMiddleware } = require('../middleware/auth.js');
 
 const router = express.Router();
 
@@ -409,4 +409,4 @@ router.delete('/wishlist/:slug', authMiddleware, async (req, res) => {
   }
 });
 
-export default router;
+module.exports = router;

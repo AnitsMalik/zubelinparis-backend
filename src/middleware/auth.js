@@ -1,9 +1,9 @@
-import jwt from 'jsonwebtoken';
-import { pool } from '../db.js';
+const jwt = require('jsonwebtoken');
+const { pool } = require('../db.js');
 
 const JWT_SECRET = process.env.JWT_SECRET || '3444cf172f7683e1a343070e037871b982a4e65dec803282066c7e5a6ee3c62a';
 
-export async function getUserFromTokenOrSession(req) {
+async function getUserFromTokenOrSession(req) {
   let token = null;
 
   // 1. Check Authorization header
@@ -58,7 +58,7 @@ export async function getUserFromTokenOrSession(req) {
   return null;
 }
 
-export async function authMiddleware(req, res, next) {
+async function authMiddleware(req, res, next) {
   const user = await getUserFromTokenOrSession(req);
   if (!user) {
     return res.status(401).json({ detail: 'Not authenticated. Session expired or missing.' });
@@ -67,13 +67,13 @@ export async function authMiddleware(req, res, next) {
   next();
 }
 
-export async function optionalAuthMiddleware(req, res, next) {
+async function optionalAuthMiddleware(req, res, next) {
   const user = await getUserFromTokenOrSession(req);
   req.user = user || null;
   next();
 }
 
-export async function adminOnlyMiddleware(req, res, next) {
+async function adminOnlyMiddleware(req, res, next) {
   const user = await getUserFromTokenOrSession(req);
   if (!user) {
     return res.status(401).json({ detail: 'Not authenticated.' });
@@ -85,6 +85,14 @@ export async function adminOnlyMiddleware(req, res, next) {
   next();
 }
 
-export function createToken(payload, expiresIn = '7d') {
+function createToken(payload, expiresIn = '7d') {
   return jwt.sign(payload, JWT_SECRET, { expiresIn });
 }
+
+module.exports = {
+  getUserFromTokenOrSession,
+  authMiddleware,
+  optionalAuthMiddleware,
+  adminOnlyMiddleware,
+  createToken
+};

@@ -1,9 +1,9 @@
-import express from 'express';
-import fs from 'fs';
-import path from 'path';
-import multer from 'multer';
-import { pool } from '../db.js';
-import { adminOnlyMiddleware } from '../middleware/auth.js';
+const express = require('express');
+const fs = require('fs');
+const path = require('path');
+const multer = require('multer');
+const { pool } = require('../db.js');
+const { adminOnlyMiddleware } = require('../middleware/auth.js');
 
 const router = express.Router();
 
@@ -333,4 +333,4 @@ router.post('/admin/cms/heritage', adminOnlyMiddleware, async (req, res) => {
   }
 });
 
-export default router;
+module.exports = router;

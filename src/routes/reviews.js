@@ -1,9 +1,9 @@
-import express from 'express';
-import fs from 'fs';
-import path from 'path';
-import multer from 'multer';
-import { pool } from '../db.js';
-import { optionalAuthMiddleware, adminOnlyMiddleware } from '../middleware/auth.js';
+const express = require('express');
+const fs = require('fs');
+const path = require('path');
+const multer = require('multer');
+const { pool } = require('../db.js');
+const { optionalAuthMiddleware, adminOnlyMiddleware } = require('../middleware/auth.js');
 
 const router = express.Router();
 
@@ -216,4 +216,4 @@ router.post('/admin/reviews/:review_id/reply', adminOnlyMiddleware, async (req, 
   }
 });
 
-export default router;
+module.exports = router;

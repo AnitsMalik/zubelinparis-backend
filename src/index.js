@@ -1,24 +1,20 @@
-import express from 'express';
-import cors from 'cors';
-import cookieParser from 'cookie-parser';
-import dotenv from 'dotenv';
-import path from 'path';
-import fs from 'fs';
-import { fileURLToPath } from 'url';
+const express = require('express');
+const cors = require('cors');
+const cookieParser = require('cookie-parser');
+const dotenv = require('dotenv');
+const path = require('path');
+const fs = require('fs');
 
-import { initDb } from './db.js';
-import authRouter from './routes/auth.js';
-import accountRouter from './routes/account.js';
-import productsRouter from './routes/products.js';
-import ordersRouter from './routes/orders.js';
-import reviewsRouter from './routes/reviews.js';
-import marketingRouter from './routes/marketing.js';
-import adminRouter from './routes/admin.js';
+const { initDb } = require('./db.js');
+const authRouter = require('./routes/auth.js');
+const accountRouter = require('./routes/account.js');
+const productsRouter = require('./routes/products.js');
+const ordersRouter = require('./routes/orders.js');
+const reviewsRouter = require('./routes/reviews.js');
+const marketingRouter = require('./routes/marketing.js');
+const adminRouter = require('./routes/admin.js');
 
 dotenv.config();
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
 
 const app = express();
 function getPort() {
@@ -136,3 +132,5 @@ process.on('uncaughtException', (err) => {
 process.on('unhandledRejection', (reason, promise) => {
   console.error('Unhandled Rejection caught:', reason);
 });
+
+module.exports = app;

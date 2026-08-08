@@ -1,6 +1,6 @@
-import mysql from 'mysql2/promise';
-import dotenv from 'dotenv';
-import bcrypt from 'bcryptjs';
+const mysql = require('mysql2/promise');
+const dotenv = require('dotenv');
+const bcrypt = require('bcryptjs');
 
 dotenv.config();
 
@@ -34,9 +34,9 @@ const dbConfig = {
   multipleStatements: true
 };
 
-export const pool = mysql.createPool(dbConfig);
+const pool = mysql.createPool(dbConfig);
 
-export async function initDb() {
+async function initDb() {
   let connection;
   try {
     connection = await pool.getConnection();
@@ -624,3 +624,5 @@ export async function initDb() {
     }
   }
 }
+
+module.exports = { pool, initDb };
