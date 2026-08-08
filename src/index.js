@@ -120,3 +120,11 @@ const server = app.listen(PORT, () => {
 server.on('error', (err) => {
   console.error('Server listen error:', err);
 });
+
+process.on('uncaughtException', (err) => {
+  console.error('Uncaught Exception caught:', err?.message || err);
+});
+
+process.on('unhandledRejection', (reason, promise) => {
+  console.error('Unhandled Rejection caught:', reason);
+});

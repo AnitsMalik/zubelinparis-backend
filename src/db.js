@@ -37,8 +37,9 @@ const dbConfig = {
 export const pool = mysql.createPool(dbConfig);
 
 export async function initDb() {
-  const connection = await pool.getConnection();
+  let connection;
   try {
+    connection = await pool.getConnection();
     console.log('Initializing MySQL Database Schema...');
 
     // 1. Users
@@ -618,6 +619,8 @@ export async function initDb() {
   } catch (err) {
     console.error('Error during database initialization:', err);
   } finally {
-    connection.release();
+    if (connection) {
+      connection.release();
+    }
   }
 }
