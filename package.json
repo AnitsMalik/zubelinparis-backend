@@ -1,0 +1,12 @@
+{
+  "name": "zubelin-artificial-backend",
+  "version": "1.0.0",
+  "description": "Backend for Zubelin Artificial Jewellery e-commerce",
+  "main": "server.py",
+  "scripts": {
+    "start": "python server.py",
+    "dev": "uvicorn server:app --reload"
+  },
+  "author": "Anit Malik",
+  "license": "MIT"
+}
