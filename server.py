@@ -117,7 +117,8 @@ class BulkDeleteIn(BaseModel):
     user_ids: List[str]
 
 class ProductIn(BaseModel):
-    slug: str = Field(min_length=1, max_length=255)
+    product_id: Optional[str] = None
+    slug: Optional[str] = None
     name: str = Field(min_length=1, max_length=255)
     tagline: Optional[str] = None
     price: float = Field(gt=0.0)
@@ -2238,6 +2239,37 @@ async def upload_file(
     file_url = f"{base_url}/uploads/{unique_filename}"
     return {"url": file_url}
 
+async def generate_next_product_id(session: AsyncSession) -> str:
+    stmt = select(Product)
+    res = await session.execute(stmt)
+    prods = res.scalars().all()
+    max_num = 0
+    for p in prods:
+        if p.product_id and p.product_id.startswith("PRD-"):
+            try:
+                num = int(p.product_id.replace("PRD-", ""))
+                if num > max_num:
+                    max_num = num
+            except ValueError:
+                pass
+        if p.id and p.id > max_num:
+            max_num = p.id
+    return f"PRD-{(max_num + 1):06d}"
+
+async def migrate_product_ids_sql(session: AsyncSession) -> None:
+    try:
+        stmt = select(Product).where(Product.product_id == None)
+        res = await session.execute(stmt)
+        prods = res.scalars().all()
+        if prods:
+            for p in prods:
+                p.product_id = f"PRD-{p.id:06d}"
+                if not p.slug:
+                    p.slug = f"prd-{p.id:06d}"
+            await session.commit()
+    except Exception as ex:
+        logger.warning(f"Product ID migration note: {ex}")
+
 # Admin Product CRUD endpoints
 @api_router.post("/admin/products")
 async def create_product(
@@ -2245,15 +2277,18 @@ async def create_product(
     session: AsyncSession = Depends(get_db),
     admin: User = Depends(require_admin)
 ):
-    stmt = select(Product).where(Product.slug == payload.slug)
-    res = await session.execute(stmt)
-    if res.scalar_one_or_none():
-        raise HTTPException(status_code=400, detail="Product with this URL slug key already exists. Please change the URL Slug.")
+    pid = payload.product_id or await generate_next_product_id(session)
+    slug = payload.slug or pid.lower()
+
+    if payload.slug:
+        stmt = select(Product).where(Product.slug == payload.slug)
+        res = await session.execute(stmt)
+        if res.scalar_one_or_none():
+            raise HTTPException(status_code=400, detail="Product with this URL slug key already exists. Please change the URL Slug.")
 
     sku_val = (payload.details or {}).get("sku")
     if sku_val and str(sku_val).strip():
         clean_sku = str(sku_val).strip()
-        # Check database for duplicate SKU in details JSON
         stmt_all = select(Product)
         res_all = await session.execute(stmt_all)
         all_prods = res_all.scalars().all()
@@ -2263,7 +2298,8 @@ async def create_product(
                     raise HTTPException(status_code=400, detail=f"Product with SKU code '{clean_sku}' already exists in database. Please enter a unique SKU.")
         
     new_prod = Product(
-        slug=payload.slug,
+        product_id=pid,
+        slug=slug,
         name=payload.name,
         tagline=payload.tagline,
         price=payload.price,
@@ -2291,14 +2327,15 @@ async def update_product(
     session: AsyncSession = Depends(get_db),
     admin: User = Depends(require_admin)
 ):
-    stmt = select(Product).where(Product.slug == slug)
+    stmt = select(Product).where((Product.slug == slug) | (Product.product_id == slug))
     res = await session.execute(stmt)
     prod = res.scalar_one_or_none()
     if not prod:
         raise HTTPException(status_code=404, detail="Product not found.")
         
-    prod.slug = payload.slug
     prod.name = payload.name
+    if payload.slug:
+        prod.slug = payload.slug
     prod.tagline = payload.tagline
     prod.price = payload.price
     prod.volume = payload.volume
@@ -2390,11 +2427,12 @@ async def add_security_headers(request: Request, call_next):
 async def on_startup():
     try:
         await init_db()
-        # Seed admin requires a session
+        # Seed admin & migrate product IDs
         from database import AsyncSessionLocal
         async with AsyncSessionLocal() as session:
             await seed_admin_sql(session)
-        logger.info("Database initialized and admin seeded.")
+            await migrate_product_ids_sql(session)
+        logger.info("Database initialized, admin seeded, and product IDs migrated.")
     except Exception as e:
         logger.exception("Startup bootstrap failed: %s", e)
 

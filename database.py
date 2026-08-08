@@ -170,7 +170,8 @@ class ContactMessage(Base):
 class Product(Base):
     __tablename__ = "products"
     id: Mapped[int] = mapped_column(primary_key=True)
-    slug: Mapped[str] = mapped_column(String(100), unique=True, index=True)
+    product_id: Mapped[Optional[str]] = mapped_column(String(50), unique=True, index=True, nullable=True)
+    slug: Mapped[Optional[str]] = mapped_column(String(100), unique=True, index=True, nullable=True)
     name: Mapped[str] = mapped_column(String(120))
     tagline: Mapped[Optional[str]] = mapped_column(String(255))
     price: Mapped[float] = mapped_column(Float)
