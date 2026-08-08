@@ -33,6 +33,23 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("server")
 
 app = FastAPI(title="ZUBELIN PARIS")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "http://localhost:8000",
+        "http://127.0.0.1:8000",
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+    ],
+    allow_origin_regex=r"https?://.*",
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
 api_router = APIRouter(prefix="/api")
 
 # Mount static uploads directory
@@ -98,6 +115,23 @@ class DirectWhatsAppIn(BaseModel):
 
 class BulkDeleteIn(BaseModel):
     user_ids: List[str]
+
+class ProductIn(BaseModel):
+    slug: str = Field(min_length=1, max_length=255)
+    name: str = Field(min_length=1, max_length=255)
+    tagline: Optional[str] = None
+    price: float = Field(gt=0.0)
+    volume: Optional[str] = "1 Piece"
+    family: str = Field(min_length=1, max_length=100)
+    intensity: Optional[str] = "22K Gold Plated"
+    season: Optional[str] = "All-Occasion"
+    notes: Optional[Dict[str, Any]] = {}
+    description: str = Field(min_length=1)
+    image: str = Field(min_length=1, max_length=1024)
+    images: Optional[List[str]] = []
+    accent: Optional[str] = "#C5A059"
+    edition: Optional[str] = "Signature"
+    details: Optional[Dict[str, Any]] = {}
 
 class ContactIn(BaseModel):
     name: str = Field(min_length=1, max_length=100)
@@ -1724,20 +1758,20 @@ async def verify_razorpay_payment(
     }
 
 class ProductIn(BaseModel):
-    slug: str = Field(min_length=1, max_length=100)
-    name: str = Field(min_length=1, max_length=120)
-    tagline: Optional[str] = Field(default=None, max_length=255)
+    slug: str = Field(min_length=1, max_length=255)
+    name: str = Field(min_length=1, max_length=255)
+    tagline: Optional[str] = Field(default=None, max_length=500)
     price: float = Field(gt=0)
-    volume: str = Field(default="100ml Eau de Parfum", max_length=50)
-    family: str = Field(min_length=1, max_length=50)
-    intensity: str = Field(min_length=1, max_length=50)
-    season: str = Field(min_length=1, max_length=50)
+    volume: str = Field(default="1 Piece", max_length=150)
+    family: str = Field(min_length=1, max_length=150)
+    intensity: str = Field(min_length=1, max_length=150)
+    season: str = Field(min_length=1, max_length=150)
     notes: dict  # JSON format e.g. {"top": [...], "heart": [...], "base": [...]}
     description: str
-    image: str = Field(min_length=1, max_length=512)
+    image: str = Field(min_length=1, max_length=1024)
     images: list  # list of strings
-    accent: str = Field(default="#D4AF37", max_length=10)
-    edition: str = Field(default="Signature", max_length=50)
+    accent: str = Field(default="#D4AF37", max_length=30)
+    edition: str = Field(default="Signature", max_length=150)
     details: Optional[dict] = Field(default_factory=dict)
 
 # Public Product endpoints
@@ -2214,7 +2248,19 @@ async def create_product(
     stmt = select(Product).where(Product.slug == payload.slug)
     res = await session.execute(stmt)
     if res.scalar_one_or_none():
-        raise HTTPException(status_code=400, detail="Product with this slug already exists.")
+        raise HTTPException(status_code=400, detail="Product with this URL slug key already exists. Please change the URL Slug.")
+
+    sku_val = (payload.details or {}).get("sku")
+    if sku_val and str(sku_val).strip():
+        clean_sku = str(sku_val).strip()
+        # Check database for duplicate SKU in details JSON
+        stmt_all = select(Product)
+        res_all = await session.execute(stmt_all)
+        all_prods = res_all.scalars().all()
+        for p in all_prods:
+            if p.details and isinstance(p.details, dict):
+                if str(p.details.get("sku", "")).strip().lower() == clean_sku.lower():
+                    raise HTTPException(status_code=400, detail=f"Product with SKU code '{clean_sku}' already exists in database. Please enter a unique SKU.")
         
     new_prod = Product(
         slug=payload.slug,
@@ -2321,7 +2367,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_credentials=True,
     allow_origins=_allowed_origins,
-    allow_origin_regex=r"https?://(localhost|127\.0\.0\.1)(:\d+)?",
+    allow_origin_regex=r"https?://.*",
     allow_methods=["*"],
     allow_headers=["*"],
 )

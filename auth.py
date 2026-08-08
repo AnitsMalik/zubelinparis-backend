@@ -192,18 +192,25 @@ async def _try_get_user(request: Request, session: AsyncSession) -> Optional[Use
         if u: return u
     return None
 
+async def get_current_user(request: Request, session: AsyncSession = Depends(get_db)) -> User:
+    user = await _try_get_user(request, session)
+    if not user:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    return user
+
+async def get_optional_current_user(request: Request, session: AsyncSession = Depends(get_db)) -> Optional[User]:
+    return await _try_get_user(request, session)
+
+async def require_admin(current_user: User = Depends(get_current_user)) -> User:
+    if current_user.role != "admin":
+        raise HTTPException(status_code=403, detail="Admin access required")
+    return current_user
+
 def make_current_user_dep():
-    async def get_current_user(request: Request, session: AsyncSession = Depends(get_db)) -> User:
-        user = await _try_get_user(request, session)
-        if not user:
-            raise HTTPException(status_code=401, detail="Not authenticated")
-        return user
     return get_current_user
 
 def make_optional_user_dep():
-    async def get_optional_user(request: Request, session: AsyncSession = Depends(get_db)) -> Optional[User]:
-        return await _try_get_user(request, session)
-    return get_optional_user
+    return get_optional_current_user
 
 
 # ---------------------- Brute-force tracking ----------------------
