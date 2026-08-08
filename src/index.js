@@ -21,6 +21,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
+// Support Hostinger dynamic PORT (can be a port number or UNIX domain socket)
 const PORT = process.env.PORT || 8000;
 
 // Middleware
@@ -102,21 +103,20 @@ app.use((err, req, res, next) => {
   });
 });
 
-// Initialize Database & Start Server
-async function startServer() {
-  try {
-    await initDb();
-    app.listen(PORT, () => {
-      console.log(`====================================================`);
-      console.log(`  ZUBELIN PARIS Node.js Express Backend`);
-      console.log(`  Running on http://localhost:${PORT}`);
-      console.log(`  API Base URL: http://localhost:${PORT}/api`);
-      console.log(`====================================================`);
-    });
-  } catch (err) {
-    console.error('Failed to start Node.js server:', err);
-    process.exit(1);
-  }
-}
+// Start Express Server FIRST so Hostinger / Reverse Proxy detects process as healthy immediately
+const server = app.listen(PORT, () => {
+  console.log(`====================================================`);
+  console.log(`  ZUBELIN PARIS Node.js Express Backend`);
+  console.log(`  Listening on ${PORT}`);
+  console.log(`  API Base URL: /api`);
+  console.log(`====================================================`);
 
-startServer();
+  // Initialize DB asynchronously in background so DB connection issues don't kill the server process
+  initDb().catch((err) => {
+    console.error('Non-fatal DB init error (will retry on incoming requests):', err);
+  });
+});
+
+server.on('error', (err) => {
+  console.error('Server listen error:', err);
+});
