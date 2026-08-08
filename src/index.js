@@ -21,8 +21,16 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
-// Support Hostinger dynamic PORT (can be a port number or UNIX domain socket)
-const PORT = process.env.PORT || 8000;
+function getPort() {
+  const envPort = process.env.PORT;
+  if (!envPort) return 8000;
+  if (typeof envPort === 'string' && (envPort.startsWith('/') || envPort.startsWith('\\\\'))) {
+    return envPort;
+  }
+  const parsed = parseInt(envPort, 10);
+  return isNaN(parsed) ? envPort : parsed;
+}
+const PORT = getPort();
 
 // Middleware
 app.use(cookieParser());
