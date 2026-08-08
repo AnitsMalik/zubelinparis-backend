@@ -3,11 +3,11 @@
   "version": "1.0.0",
   "description": "Node.js Express Backend for Zubelin Artificial Jewellery e-commerce",
   "type": "module",
-  "main": "index.js",
+  "main": "index.cjs",
   "scripts": {
-    "start": "node index.js",
+    "start": "node index.cjs",
     "build": "node -e \"import fs from 'fs'; if (!fs.existsSync('build')) fs.mkdirSync('build'); console.log('Build directory ready');\"",
-    "dev": "nodemon index.js"
+    "dev": "nodemon index.cjs"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
